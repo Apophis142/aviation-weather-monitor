@@ -1,0 +1,28 @@
+# Local agent instructions and notes
+AGENTS
+AGENTS.md
+AGENTS.local.md
+PROJECT
+PROJECT.md
+STATUS
+STATUS.md
+decisions/
+CLAUDE.md
+CLAUDE.local.md
+GEMINI.md
+.cursor/
+.agents/
+.claude/
+.codex/
+.gemini/
+
+# Local Python environment and caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local environment variables
+.env
+.env.*
+!.env.example

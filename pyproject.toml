@@ -1,0 +1,33 @@
+[project]
+name = "aviation-weather-monitor"
+version = "0.0.1"
+description = "Streaming aviation weather monitoring course project"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "confluent-kafka>=2.12,<3",
+    "httpx>=0.28,<1",
+    "ollama>=0.4,<1",
+    "pandas>=2.2,<3",
+    "plotly>=6,<7",
+    "psycopg[binary]>=3.2,<4",
+    "pydantic>=2.10,<3",
+    "quixstreams>=3.28.1,<4",
+    "streamlit>=1.42,<2"
+]
+
+[dependency-groups]
+dev = [
+    "pre-commit>=4,<5",
+    "pytest>=8,<10",
+    "ruff>=0.11,<1"
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

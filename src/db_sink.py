@@ -1,4 +1,4 @@
-"""Store raw pilot reports without waiting for the optional NLP worker."""
+"""Persist METAR and raw PIREP events independently of the NLP worker."""
 
 import os
 
@@ -8,9 +8,13 @@ from dotenv import dotenv_values
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
-from .schemas import Pirep
+from .schemas import INPUTS, Metar, MetarAlert, MetarStats, Pirep
 
-TOPIC = "pirep.raw"
+TOPICS = {
+    **INPUTS,
+    "metar.stats": (MetarStats, "airport_id"),
+    "metar.alerts": (MetarAlert, "airport_id"),
+}
 
 
 def connect():
@@ -37,20 +41,82 @@ def initialize(db):
         """)
         db.execute("CREATE INDEX IF NOT EXISTS pirep_raw_time ON pirep_raw(event_time, event_id)")
 
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS metar_raw (
+                event_id text PRIMARY KEY, airport_id text NOT NULL,
+                event_time timestamptz NOT NULL, ingested_at timestamptz NOT NULL,
+                payload jsonb NOT NULL
+            )
+        """)
+        db.execute("""CREATE INDEX IF NOT EXISTS metar_latest ON metar_raw
+                      (airport_id, event_time DESC, ingested_at DESC, event_id DESC)""")
+        db.execute("CREATE INDEX IF NOT EXISTS metar_raw_time ON metar_raw(event_time)")
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS metar_stats (
+                airport_id text NOT NULL, window_start timestamptz NOT NULL,
+                processed_at timestamptz NOT NULL, is_final boolean NOT NULL,
+                payload jsonb NOT NULL, PRIMARY KEY (airport_id, window_start)
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS metar_alerts (
+                event_id text NOT NULL, rule text NOT NULL, airport_id text NOT NULL,
+                event_time timestamptz NOT NULL, payload jsonb NOT NULL,
+                PRIMARY KEY (event_id, rule)
+            )
+        """)
+        db.execute("""CREATE INDEX IF NOT EXISTS metar_alerts_time ON metar_alerts
+                      (event_time DESC, airport_id, rule)""")
+
+
+def store(db, event):
+    payload = Jsonb(event.model_dump(mode="json"))
+    if isinstance(event, Pirep):
+        db.execute(
+            """INSERT INTO pirep_raw (event_id, event_time, payload) VALUES (%s, %s, %s)
+               ON CONFLICT (event_id) DO NOTHING""",
+            (event.event_id, event.event_time, payload),
+        )
+    elif isinstance(event, Metar):
+        db.execute(
+            """INSERT INTO metar_raw (event_id, airport_id, event_time, ingested_at, payload)
+               VALUES (%s, %s, %s, %s, %s) ON CONFLICT (event_id) DO NOTHING""",
+            (event.event_id, event.airport_id, event.event_time, event.ingested_at, payload),
+        )
+    elif isinstance(event, MetarAlert):
+        db.execute(
+            """INSERT INTO metar_alerts (event_id, rule, airport_id, event_time, payload)
+               VALUES (%s, %s, %s, %s, %s) ON CONFLICT (event_id, rule) DO NOTHING""",
+            (event.event_id, event.rule, event.airport_id, event.event_time, payload),
+        )
+    elif isinstance(event, MetarStats):
+        db.execute(
+            """INSERT INTO metar_stats (airport_id, window_start, processed_at, is_final, payload)
+               VALUES (%s, %s, %s, %s, %s)
+               ON CONFLICT (airport_id, window_start) DO UPDATE SET
+                 processed_at = excluded.processed_at,
+                 is_final = excluded.is_final,
+                 payload = excluded.payload
+               WHERE (excluded.processed_at > metar_stats.processed_at
+                      OR (excluded.processed_at = metar_stats.processed_at
+                          AND excluded.is_final AND NOT metar_stats.is_final))
+                 AND (NOT metar_stats.is_final OR excluded.is_final)""",
+            (event.airport_id, event.window_start, event.processed_at, event.is_final, payload),
+        )
+    else:
+        raise TypeError("Unsupported event type")
+
 
 def persist(db, consumer, message):
     """Commit this partition's offset only after the PostgreSQL transaction succeeds."""
     if message.error():
         raise KafkaException(message.error())
-    report = Pirep.model_validate_json(message.value())
-    if message.key() != report.event_id.encode():
-        raise ValueError("PIREP key does not match event_id")
+    model, key = TOPICS[message.topic()]
+    event = model.model_validate_json(message.value())
+    if message.key() != getattr(event, key).encode():
+        raise ValueError(f"Kafka key does not match {key}")
     with db.transaction():
-        db.execute(
-            """INSERT INTO pirep_raw (event_id, event_time, payload) VALUES (%s, %s, %s)
-               ON CONFLICT (event_id) DO NOTHING""",
-            (report.event_id, report.event_time, Jsonb(report.model_dump(mode="json"))),
-        )
+        store(db, event)
     for partition in consumer.commit(message=message, asynchronous=False):
         if partition.error:
             raise KafkaException(partition.error)
@@ -64,6 +130,38 @@ def read_reports(db, start, end):
         (start, end),
     )
     return [Pirep.model_validate(payload).model_dump() for (payload,) in rows]
+
+
+def read_latest(db, start, end):
+    rows = db.execute(
+        """SELECT DISTINCT ON (airport_id) payload FROM metar_raw
+           WHERE event_time >= %s AND event_time < %s
+           ORDER BY airport_id, event_time DESC, ingested_at DESC, event_id DESC""",
+        (start, end),
+    )
+    return [Metar.model_validate(payload).model_dump() for (payload,) in rows]
+
+
+def read_stats(db, airport_id, start, end):
+    rows = db.execute(
+        """SELECT payload FROM metar_stats
+           WHERE airport_id = %s AND window_start >= %s AND window_start < %s
+           ORDER BY window_start""",
+        (airport_id, start, end),
+    )
+    return [MetarStats.model_validate(payload).model_dump() for (payload,) in rows]
+
+
+def read_alerts(db, start, end, airport_id=None, rule=None):
+    rows = db.execute(
+        """SELECT payload FROM metar_alerts
+           WHERE event_time >= %s AND event_time < %s
+             AND (%s::text IS NULL OR airport_id = %s)
+             AND (%s::text IS NULL OR rule = %s)
+           ORDER BY event_time DESC, event_id DESC, rule""",
+        (start, end, airport_id, airport_id, rule, rule),
+    )
+    return [MetarAlert.model_validate(payload).model_dump() for (payload,) in rows]
 
 
 def main():
@@ -80,7 +178,7 @@ def main():
             }
         )
         try:
-            consumer.subscribe([TOPIC])
+            consumer.subscribe(list(TOPICS))
             while True:
                 message = consumer.poll(1)
                 if message is not None:
@@ -96,5 +194,5 @@ if __name__ == "__main__":
         pass
     except (ValidationError, ValueError, KeyError, TypeError, psycopg.Error, KafkaException) as exc:
         raise SystemExit(
-            f"PIREP sink stopped ({type(exc).__name__}). Check input and services."
+            f"Weather sink stopped ({type(exc).__name__}). Check input and services."
         ) from None

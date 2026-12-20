@@ -2,7 +2,7 @@ import json
 
 from streamlit.testing.v1 import AppTest
 
-from src.dashboard import COLORS, airport_map, snapshots, trend, visibility
+from src.dashboard import COLORS, airport_map, snapshots, table_rows, trend, visibility
 
 
 def test_dashboard_filters():
@@ -10,11 +10,11 @@ def test_dashboard_filters():
     assert not app.exception
     assert not app.tabs
     assert app.selectbox[0].label == "Аэропорт"
-    assert "Амстердам · Схипхол (EHAM)" in app.selectbox[0].options
+    assert "Амстердам, Схипхол (EHAM)" in app.selectbox[0].options
     assert len(app.get("plotly_chart")) == 3
-    assert [s.value for s in app.subheader] == ["Амстердам · Схипхол (EHAM)"]
+    assert [s.value for s in app.subheader] == ["Амстердам, Схипхол (EHAM)"]
     app.selectbox[0].select("EDDF").run()
-    assert any("≥ 9656 м" in item.value for item in app.caption)
+    assert any("≥ 9656 м" in item.value for item in app.markdown)
     app.selectbox[0].select("EBBR").run()
     assert not app.exception
     assert any("Брюссель (EBBR)" in heading.value for heading in app.subheader)
@@ -42,16 +42,52 @@ def test_map_layers():
 
 
 def test_map_selection(monkeypatch):
+    from types import SimpleNamespace
+
     from src import dashboard
 
-    objects = {"airports": [{"code": "EGLL"}]}
-    state = {"airport": "EHAM", "weather-map": {"selection": {"objects": objects}}}
+    state = {
+        "airport": "EHAM",
+        "airport_codes": ["EHAM", "EGLL"],
+        "weather-map": SimpleNamespace(airport="EGLL"),
+    }
     monkeypatch.setattr(dashboard.st, "session_state", state)
     dashboard.select_from_map()
     assert state["airport"] == "EGLL"
-    objects.clear()
-    dashboard.select_from_map()
-    assert state["airport"] == "EGLL"
+    state["airport-table"] = SimpleNamespace(airport="EDDF")
+    state["airport_codes"].append("EDDF")
+    dashboard.open_airport()
+    assert state["airport"] == "EDDF"
+    assert state["view"] == "Карта"
+
+
+def test_airport_table():
+    app = AppTest.from_file("../src/dashboard.py", default_timeout=15).run()
+    app.selectbox[1].select(3).run()
+    app.radio[0].set_value("Все аэропорты").run()
+    assert not app.exception
+    assert app.caption[-1].value == "Показано 6 из 6"
+    component = app.get("bidi_component")[0].proto
+    assert component.component_name == "airport_table"
+    assert "white-space:pre-line" in component.css_content
+    latest, _, alerts = snapshots()
+    table = table_rows(latest, alerts).set_index("airport_id")
+    assert table.loc["EHAM", "details"].splitlines() == [
+        "Порывы 35 уз. ≥ 35 уз.",
+        "Видимость 800 м < 1000 м",
+    ]
+    assert table.loc["EDDF", "details"] == ""
+    app.multiselect[0].select("Есть предупреждение").run()
+    assert app.caption[-1].value == "Показано 2 из 6"
+    app.multiselect[1].select("low_visibility").run()
+    assert app.caption[-1].value == "Показано 1 из 6"
+    app.text_input[0].set_value("eham").run()
+    assert app.caption[-1].value == "Показано 1 из 6"
+    app.text_input[0].set_value("zzzz").run()
+    assert app.info
+    app.radio[0].set_value("Карта").run()
+    assert app.selectbox[1].value == 3
+    assert not app.exception
 
 
 def test_visibility():
@@ -61,3 +97,17 @@ def test_visibility():
     chart = trend(stats[stats.airport_id == "EDDF"], "min_visibility_m", "#ffffff")
     assert chart.data[0].y[-1] == 9656
     assert chart.data[0].text[-1] == "≥ "
+
+
+def test_demo_severity():
+    from types import SimpleNamespace
+
+    from src.dashboard import alert_color
+
+    for rule, orange, red in [
+        ("low_visibility", 500, 499),
+        ("strong_wind", 34, 35),
+        ("wind_gust", 44, 45),
+    ]:
+        assert alert_color(SimpleNamespace(rule=rule, value=orange)) == "orange"
+        assert alert_color(SimpleNamespace(rule=rule, value=red)) == "red"

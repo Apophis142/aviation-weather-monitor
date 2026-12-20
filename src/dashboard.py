@@ -1,27 +1,30 @@
 """Run from the repository root with python -m streamlit run src/dashboard.py."""
 
+import json
 from datetime import timedelta
 
 import pandas as pd
 import plotly.graph_objects as go
 import pydeck as pdk
 import streamlit as st
+from pydeck.io.html import cdn_picker
 
 from src.dashboard_demo import END, snapshots
 
 NAMES = {
-    "EHAM": "Амстердам · Схипхол",
-    "EGLL": "Лондон · Хитроу",
+    "EHAM": "Амстердам, Схипхол",
+    "EGLL": "Лондон, Хитроу",
     "EDDF": "Франкфурт-на-Майне",
-    "LFPG": "Париж · Шарль-де-Голль",
+    "LFPG": "Париж, Шарль-де-Голль",
     "EBBR": "Брюссель",
     "EDDH": "Гамбург",
 }
 COLORS = {
-    "Предупреждение": [210, 77, 15],
+    "Есть предупреждение": [210, 77, 15],
     "Без предупреждений": [0, 125, 108],
     "Неполные данные": [36, 67, 117],
 }
+SELECTED = [124, 58, 237]
 OPACITY = 185
 
 
@@ -39,14 +42,103 @@ def visibility(meters, bound):
     return reading(round(meters) if pd.notna(meters) else None, "м", bound)
 
 
+# Demo severity only. The processor supplies the initial alert threshold.
+RULES = {
+    "low_visibility": ("Видимость", "<", "м", 500),
+    "strong_wind": ("Ветер", "≥", "уз.", 35),
+    "wind_gust": ("Порывы", "≥", "уз.", 45),
+}
+
+
+def alert_color(alert):
+    _, op, _, severe = RULES[alert.rule]
+    red = alert.value < severe if op == "<" else alert.value >= severe
+    return "red" if red else "orange"
+
+
+def alert_text(alert):
+    name, op, unit, _ = RULES[alert.rule]
+    return f"{name} {alert.value:g} {unit} {op} {alert.threshold:g} {unit}"
+
+
+def indicators(chosen, alerts):
+    active = alerts[alerts.event_id == chosen.event_id]
+    if active.empty:
+        label = status(chosen, set())
+        st.badge(label, color="blue" if label == "Неполные данные" else "green")
+    else:
+        with st.container(horizontal=True):
+            for alert in active.itertuples():
+                st.badge(alert_text(alert), color=alert_color(alert))
+
+
 def select_from_map():
-    selection = st.session_state["weather-map"]["selection"]
-    points = selection["objects"].get("airports", [])
-    if points:
-        st.session_state["airport"] = points[0]["code"]
+    code = st.session_state["weather-map"].airport
+    if code in st.session_state["airport_codes"]:
+        st.session_state["airport"] = code
 
 
-def legend(selected_color):
+@st.cache_resource
+def map_component():
+    return st.components.v2.component(
+        "airport_map",
+        html='<iframe title="Карта аэропортов" style="display:block;width:100%;height:405px;border:0"></iframe>',
+        js="""
+        export default function ({ parentElement, data, setTriggerValue }) {
+          const frame = parentElement.querySelector("iframe");
+          function draw() {
+            const win = frame.contentWindow;
+            const container = win.document.getElementById("map");
+            const coords = win.document.querySelector("output");
+            if (frame.deck) {
+              win.updateDeck({ layers: data.spec.layers }, frame.deck);
+            } else {
+              frame.deck = win.createDeck({
+                container, jsonInput: data.spec, tooltip: data.tooltip, showError: true
+              });
+            }
+            frame.deck.setProps({
+              onClick: ({ object }) => {
+                if (object?.code) setTriggerValue("airport", object.code);
+              },
+              onHover: ({ coordinate }) => {
+                if (!coordinate) return;
+                const [lon, lat] = coordinate;
+                coords.textContent = lat.toFixed(4) + "°, " + lon.toFixed(4) + "°";
+                coords.hidden = false;
+              }
+            });
+            container.onpointerleave = () => { coords.hidden = true; };
+          }
+          if (frame.deck) draw();
+          else {
+            frame.onload = draw;
+            if (!frame.hasAttribute("srcdoc")) frame.srcdoc = data.document;
+          }
+        }
+        """,
+    )
+
+
+@st.cache_data
+def map_document():
+    # Use the JS shipped with Pydeck. The standard HTML template adds CDN scripts.
+    return """<!doctype html><meta charset="utf-8"><style>
+    body {margin:0; overflow:hidden}
+    #map {position:relative; height:100vh}
+    .maplibregl-canvas {position:absolute; left:0; top:0}
+    .maplibregl-control-container {display:none}
+    output,footer {position:absolute; bottom:5px; background:#ffffffe6; color:#183046;
+        padding:3px 6px; border-radius:5px; z-index:5; font:11px sans-serif}
+    output {left:6px; pointer-events:none; font:12px monospace}
+    footer {right:6px}
+    </style><div id="map"></div><output hidden></output>
+    <footer><a href="https://www.openstreetmap.org/copyright" target="_blank">© OSM</a>
+   , <a href="https://carto.com/attributions" target="_blank">© CARTO</a></footer>
+    """ + cdn_picker(offline=True)
+
+
+def legend():
     entries = []
     for label, rgb in COLORS.items():
         color = f"rgba({','.join(map(str, rgb))},{OPACITY / 255:.3f})"
@@ -54,11 +146,11 @@ def legend(selected_color):
             f'<span><i style="display:inline-block;width:10px;height:10px;'
             f'border-radius:50%;background:{color}"></i> {label}</span>'
         )
-    rgb = ",".join(map(str, selected_color))
+    rgb = ",".join(map(str, SELECTED))
     entries.append(
         f'<span><i style="display:inline-block;width:10px;height:10px;border-radius:50%;'
-        f"background:rgb({rgb});box-shadow:0 0 0 3px rgba({rgb},.22),"
-        f'0 0 0 6px rgba({rgb},.1)"></i>  Выбранный аэропорт</span>'
+        f"background:rgb({rgb});box-shadow:0 0 0 3px rgba({rgb},.8),"
+        f'0 0 0 6px rgba({rgb},.2)"></i>  Выбранный аэропорт</span>'
     )
     st.html(
         '<div style="display:flex;flex-wrap:wrap;gap:12px 26px;font-size:14px;padding:4px 6px">'
@@ -69,7 +161,7 @@ def legend(selected_color):
 
 def status(row, warned):
     if row.event_id in warned:
-        return "Предупреждение"
+        return "Есть предупреждение"
     if pd.isna(row.visibility_m) or pd.isna(row.wind_speed_kt) or pd.isna(row.temperature_c):
         return "Неполные данные"
     return "Без предупреждений"
@@ -84,7 +176,7 @@ def airport_map(latest, alerts, selected):
         color = COLORS[label]
         position = [row.lon, row.lat]
         if row.airport_id == selected:
-            selected_points.append({"position": position, "color": color})
+            selected_points.append({"position": position, "color": SELECTED})
         points.append(
             dict(
                 position=position,
@@ -107,7 +199,7 @@ def airport_map(latest, alerts, selected):
             radius_units="'pixels'",
             get_fill_color="color",
         )
-        for radius, alpha in [(12, 26), (9, 55)]
+        for radius, alpha in [(14, 50), (9, 220)]
     ]
     layers.append(
         pdk.Layer(
@@ -126,12 +218,11 @@ def airport_map(latest, alerts, selected):
     )
     return pdk.Deck(
         layers=layers,
-        map_provider=None,
-        map_style=None,
+        map_provider="carto",
+        map_style="light",
         initial_view_state=pdk.ViewState(
             latitude=51.45, longitude=4.8, zoom=4.45, min_zoom=4, max_zoom=10
         ),
-        tooltip={"text": "{name}\n{status}\n{temp} · ветер {wind}\nВидимость: {visibility}"},
     )
 
 
@@ -148,23 +239,176 @@ def trend(data, column, color):
                 "≥ " if column == "min_visibility_m" and v else ""
                 for v in data.min_visibility_is_lower_bound
             ],
-            hovertemplate="%{x} UTC · %{text}%{y}<extra></extra>",
+            hovertemplate="%{x} UTC, %{text}%{y}<extra></extra>",
         )
     )
     fig.update_layout(
-        height=185,
+        height=210,
         margin=dict(l=0, r=8, t=10, b=0),
-        xaxis=dict(type="category", nticks=4),
+        xaxis=dict(type="category", nticks=4, title="Время, UTC"),
         yaxis=dict(nticks=4),
     )
     return fig
 
 
+def table_rows(latest, alerts):
+    rows = latest.copy()
+    warned = set(alerts.event_id)
+    rows["name"] = rows.airport_id.map(airport_name)
+    rows["status"] = [status(row, warned) for row in rows.itertuples()]
+    details = {}
+    for alert in alerts.itertuples():
+        details.setdefault(alert.event_id, []).append(alert_text(alert))
+    rows["details"] = rows.event_id.map(lambda event: "\n".join(details.get(event, [])))
+    return rows.sort_values("name")
+
+
+def open_airport():
+    code = st.session_state["airport-table"].airport
+    if code in st.session_state["airport_codes"]:
+        st.session_state["airport"] = code
+        st.session_state["view"] = "Карта"
+
+
+@st.cache_resource
+def table_component():
+    return st.components.v2.component(
+        "airport_table",
+        html='<div class="scroll"><table aria-label="Аэропорты"><thead></thead><tbody></tbody></table></div>',
+        css="""
+        .scroll {overflow:auto; border:1px solid #8885; border-radius:10px}
+        table {border-collapse:collapse; width:100%; font-size:14px; color:inherit}
+        th,td {padding:10px 12px; text-align:left; vertical-align:middle; line-height:1.45}
+        th {background:#8881; font-weight:500; white-space:nowrap}
+        td {border-top:1px solid #8884}
+        th + th, td + td {border-left:1px solid #8884}
+        td:first-child {min-width:145px}
+        td:last-child {white-space:pre-line; min-width:175px; overflow-wrap:anywhere}
+        td:nth-child(n+3):not(:last-child) {text-align:right; white-space:nowrap}
+        button {font:inherit; color:inherit; cursor:pointer; padding:0; border:0;
+                background:none; text-align:left}
+        tbody tr {cursor:pointer}
+        tbody tr:hover, tbody tr:focus-within {background:#7889df20}
+        button:hover {text-decoration:underline}
+        """,
+        js="""
+        export default function ({parentElement, data, setTriggerValue}) {
+          const table = parentElement.querySelector("table");
+          const head = table.tHead;
+          const body = table.tBodies[0];
+          function draw(key, direction) {
+            table.dataset.key = key;
+            table.dataset.direction = direction;
+            head.replaceChildren();
+            const header = head.insertRow();
+            for (const [field, label] of Object.entries(data.columns)) {
+              const th = document.createElement("th");
+              const active = field === key;
+              const button = document.createElement("button");
+              button.textContent = label + (active ? (direction === 1 ? " ↑" : " ↓") : "");
+              if (active) th.setAttribute("aria-sort", direction === 1 ? "ascending" : "descending");
+              button.onclick = () => draw(field, active ? -direction : 1);
+              th.append(button);
+              header.append(th);
+            }
+            const rows = [...data.rows].sort((a,b) => {
+              const x = a[key], y = b[key];
+              if (x == null || y == null) return Number(x == null) - Number(y == null);
+              return direction * (typeof x === "number" ? x-y : x.localeCompare(y, "ru"));
+            });
+            body.replaceChildren();
+            for (const row of rows) {
+              const tr = body.insertRow();
+              tr.onclick = () => setTriggerValue("airport", row.airport_id);
+              for (const field of Object.keys(data.columns)) {
+                const cell = tr.insertCell();
+                if (field === "name") {
+                  const link = document.createElement("button");
+                  link.textContent = row.name;
+                  cell.append(link);
+                } else {
+                  cell.textContent = field === "visibility_m" ? row.visibility : row[field] ?? "—";
+                }
+              }
+            }
+          }
+          draw(table.dataset.key || "name", Number(table.dataset.direction) || 1);
+        }
+        """,
+    )
+
+
+def airport_table(latest, alerts):
+    rows = table_rows(latest, alerts)
+    search, states, rules = st.columns(3)
+    query = search.text_input("Поиск по названию или ICAO").strip()
+    labels = states.multiselect("Состояние", list(COLORS), placeholder="Все состояния")
+    types = rules.multiselect(
+        "Предупреждения",
+        list(RULES),
+        placeholder="Все виды предупреждений",
+        format_func=lambda r: RULES[r][0],
+    )
+    if query:
+        rows = rows[rows.name.str.contains(query, case=False, regex=False)]
+    if labels:
+        rows = rows[rows.status.isin(labels)]
+    if types:
+        events = alerts.loc[alerts.rule.isin(types), "event_id"]
+        rows = rows[rows.event_id.isin(events)]
+    st.caption(f"Показано {len(rows)} из {len(latest)}")
+    if rows.empty:
+        st.info("Аэропортов с такими параметрами нет. Попробуйте изменить фильтры.")
+        return
+    columns = {
+        "name": "Аэропорт",
+        "status": "Состояние",
+        "temperature_c": "°C",
+        "wind_speed_kt": "Ветер, уз.",
+        "wind_gust_kt": "Порывы, уз.",
+        "visibility_m": "Видимость, м",
+        "details": "Предупреждения",
+    }
+    # Keep numeric visibility for sorting and its lower-bound notation for display.
+    records = rows[[*columns, "airport_id"]].astype(object)
+    records["visibility"] = [
+        visibility(row.visibility_m, row.visibility_is_lower_bound) for row in rows.itertuples()
+    ]
+    table_component()(
+        data={"columns": columns, "rows": records.where(records.notna(), None).to_dict("records")},
+        key="airport-table",
+        on_airport_change=open_airport,
+    )
+
+
+def disclaimer():
+    st.html(
+        '<p style="text-align:center;font-size:0.9rem;opacity:0.8">'
+        "Это учебный проект. Система предназначена для учебной аналитики, "
+        "а не для принятия решений о безопасности полётов.</p>"
+    )
+
+
 def render():
     st.set_page_config(page_title="Погода в аэропортах", layout="wide")
     latest, stats, alerts = snapshots()
-    st.caption(f"ДЕМО · ЗАПАДНАЯ ЕВРОПА     /     {END:%d.%m.%Y} · {END:%H:%M} UTC")
+    st.caption(f"ДЕМО / ЗАПАДНАЯ ЕВРОПА / {END:%d.%m.%Y}, {END:%H:%M} UTC")
     st.title("Погода в аэропортах")
+    st.radio(
+        "Раздел",
+        ["Карта", "Все аэропорты"],
+        horizontal=True,
+        key="view",
+        label_visibility="collapsed",
+    )
+    st.session_state["airport_codes"] = latest.airport_id.tolist()
+    if st.session_state.view == "Все аэропорты":
+        for key in ("airport", "period"):
+            if key in st.session_state:
+                st.session_state[key] = st.session_state[key]
+        airport_table(latest, alerts)
+        disclaimer()
+        return
     selector, period = st.columns([3, 1])
     code = selector.selectbox(
         "Аэропорт",
@@ -172,23 +416,36 @@ def render():
         format_func=airport_name,
         key="airport",
     )
-    hours = period.selectbox("Период", [6, 3, 1], format_func=lambda n: f"Последние {n} ч")
-    st.pydeck_chart(
-        airport_map(latest, alerts, code),
-        height=405,
+    hours = period.selectbox(
+        "Период", [6, 3, 1], key="period", format_func=lambda n: f"Последние {n} ч"
+    )
+    deck = airport_map(latest, alerts, code)
+    map_component()(
+        data={
+            "spec": json.loads(deck.to_json()),
+            "tooltip": {"text": "{name}\n{status}\n{temp}, ветер {wind}\nВидимость: {visibility}"},
+            "document": map_document(),
+        },
         key="weather-map",
-        on_select=select_from_map,
-        selection_mode="single-object",
+        on_airport_change=select_from_map,
     )
     chosen = latest[latest.airport_id == code].iloc[0]
-    legend(COLORS[status(chosen, set(alerts.event_id))])
+    legend()
     st.subheader(airport_name(code))
-    st.caption(
-        f"Наблюдение в {chosen.event_time:%H:%M} UTC · "
-        f"температура {reading(chosen.temperature_c, '°C')} · "
-        f"ветер {reading(chosen.wind_speed_kt, 'уз.')} · "
-        f"видимость {visibility(chosen.visibility_m, chosen.visibility_is_lower_bound)}"
-    )
+    indicators(chosen, alerts)
+    if pd.notna(chosen.lat) and pd.notna(chosen.lon):
+        st.caption(f"Широта {chosen.lat:.4f}°, Долгота {chosen.lon:.4f}°")
+    with st.container(border=True):
+        st.markdown(f"**Последнее наблюдение**  {chosen.event_time:%d.%m.%Y, %H:%M} UTC")
+        readings = [
+            ("Температура", reading(chosen.temperature_c, "°C")),
+            ("Ветер", reading(chosen.wind_speed_kt, "уз.")),
+            ("Порывы", reading(chosen.wind_gust_kt, "уз.")),
+            ("Видимость", visibility(chosen.visibility_m, chosen.visibility_is_lower_bound)),
+        ]
+        for col, (label, value) in zip(st.columns(4), readings, strict=True):
+            col.caption(label)
+            col.markdown(f"**{value}**")
     data = stats[
         (stats.airport_id == code)
         & (stats.window_start >= END - timedelta(hours=hours))
@@ -206,10 +463,7 @@ def render():
                 st.plotly_chart(trend(data, field, color), config={"displayModeBar": False})
             else:
                 st.caption("Нет данных за этот период")
-    st.caption(
-        "Начало часа в UTC. Полая точка — предварительное значение. "
-        "Данные синтетические, для учебных целей."
-    )
+    disclaimer()
 
 
 if __name__ == "__main__":

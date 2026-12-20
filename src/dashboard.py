@@ -63,15 +63,90 @@ def alert_text(alert):
     return f"{name} {alert.value:g} {unit} {op} {alert.threshold:g} {unit}"
 
 
+CATEGORY_COLORS = {"VFR": "green", "MVFR": "blue", "IFR": "red", "LIFR": "violet"}
+COVER = {
+    "FEW": "Малооблачно",
+    "SCT": "Рассеянная",
+    "BKN": "Значительная",
+    "OVC": "Сплошная",
+    "OVX": "Небо скрыто",
+    "CLR": "Ясно",
+    "SKC": "Ясно",
+}
+WEATHER = {
+    "FG": "Туман",
+    "BR": "Дымка",
+    "HZ": "Мгла",
+    "RA": "Дождь",
+    "SN": "Снег",
+    "DZ": "Морось",
+    "TS": "Гроза",
+    "TSRA": "Гроза с дождём",
+    "SHRA": "Ливневый дождь",
+    "SHSN": "Снежный заряд",
+    "FZRA": "Ледяной дождь",
+    "FZFG": "Переохлаждённый туман",
+    "RASN": "Дождь со снегом",
+    "GR": "Град",
+}
+
+
+def weather_text(value):
+    if not value:
+        return "Не указаны"
+    groups = []
+    for group in value.split():
+        code = group.lstrip("+-")
+        intensity = {"-": "слабая", "+": "сильная"}.get(group[0])
+        label = WEATHER.get(code)
+        if label and intensity:
+            label += f" ({intensity} интенсивность)"
+        groups.append(label or group)
+    return ", ".join(groups)
+
+
+def cloud_text(layers):
+    parts = []
+    for layer in layers:
+        cover = layer.get("cover")
+        base = layer.get("base_ft_agl")
+        label = COVER.get(cover, cover or "")
+        if pd.notna(base):
+            label = f"{label} {base:g} фут.".strip()
+        if label:
+            parts.append(label)
+    return ", ".join(parts) or "Нет данных"
+
+
+def wind_text(row):
+    speed = reading(row.wind_speed_kt, "уз.")
+    if row.wind_speed_kt == 0:
+        return "Штиль"
+    if row.wind_variable:
+        return f"{speed}, переменный"
+    degrees = row.wind_dir_degrees
+    if pd.isna(degrees):
+        return speed
+    # METAR gives the bearing of origin. The arrow shows the direction of flow.
+    arrow = "↓↙←↖↑↗→↘"[int((degrees + 22.5) // 45) % 8]
+    return f"{speed}, {degrees:g}° {arrow}"
+
+
+def category_text(value):
+    return value if value in CATEGORY_COLORS else "Нет данных"
+
+
 def indicators(chosen, alerts):
     active = alerts[alerts.event_id == chosen.event_id]
-    if active.empty:
-        label = status(chosen, set())
-        st.badge(label, color="blue" if label == "Неполные данные" else "green")
-    else:
-        with st.container(horizontal=True):
+    category = category_text(chosen.get("flight_category"))
+    with st.container(horizontal=True):
+        if active.empty:
+            label = status(chosen, set())
+            st.badge(label, color="blue" if label == "Неполные данные" else "green")
+        else:
             for alert in active.itertuples():
                 st.badge(alert_text(alert), color=alert_color(alert))
+        st.badge(f"Лётные условия: {category}", color=CATEGORY_COLORS.get(category, "gray"))
 
 
 def select_from_map():
@@ -187,7 +262,8 @@ def airport_map(latest, alerts, selected):
                 status=label,
                 color=[*color, OPACITY],
                 temp=reading(row.temperature_c, "°C"),
-                wind=reading(row.wind_speed_kt, "уз."),
+                wind=wind_text(row),
+                category=category_text(row.flight_category),
                 visibility=visibility(row.visibility_m, row.visibility_is_lower_bound),
             )
         )
@@ -257,6 +333,7 @@ def table_rows(latest, alerts):
     rows = latest.copy()
     warned = set(alerts.event_id)
     rows["name"] = rows.airport_id.map(airport_name)
+    rows["category"] = rows.flight_category.map(category_text)
     rows["status"] = [status(row, warned) for row in rows.itertuples()]
     details = {}
     for alert in alerts.itertuples():
@@ -286,7 +363,7 @@ def table_component():
         th + th, td + td {border-left:1px solid #8884}
         td:first-child {min-width:145px}
         td:last-child {white-space:pre-line; min-width:175px; overflow-wrap:anywhere}
-        td:nth-child(n+3):not(:last-child) {text-align:right; white-space:nowrap}
+        td:nth-child(n+4):not(:last-child) {text-align:right; white-space:nowrap}
         button {font:inherit; color:inherit; cursor:pointer; padding:0; border:0;
                 background:none; text-align:left}
         tbody tr {cursor:pointer}
@@ -365,6 +442,7 @@ def airport_table(latest, alerts):
     columns = {
         "name": "Аэропорт",
         "status": "Состояние",
+        "category": "Категория",
         "temperature_c": "°C",
         "wind_speed_kt": "Ветер, уз.",
         "wind_gust_kt": "Порывы, уз.",
@@ -434,7 +512,9 @@ def render():
     map_component()(
         data={
             "spec": json.loads(deck.to_json()),
-            "tooltip": {"text": "{name}\n{status}\n{temp}, ветер {wind}\nВидимость: {visibility}"},
+            "tooltip": {
+                "text": "{name}\n{status}\nЛётные условия: {category}\n{temp}, ветер {wind}\nВидимость: {visibility}"
+            },
             "document": map_document(),
         },
         key="weather-map",
@@ -450,13 +530,25 @@ def render():
         st.markdown(f"**Последнее наблюдение**  {chosen.event_time:%d.%m.%Y, %H:%M} UTC")
         readings = [
             ("Температура", reading(chosen.temperature_c, "°C")),
-            ("Ветер", reading(chosen.wind_speed_kt, "уз.")),
+            ("Ветер", wind_text(chosen)),
             ("Порывы", reading(chosen.wind_gust_kt, "уз.")),
             ("Видимость", visibility(chosen.visibility_m, chosen.visibility_is_lower_bound)),
         ]
-        for col, (label, value) in zip(st.columns(4), readings, strict=True):
-            col.caption(label)
-            col.markdown(f"**{value}**")
+        extra = [
+            ("Точка росы", reading(chosen.dewpoint_c, "°C")),
+            ("Давление (QNH)", reading(chosen.altimeter_hpa, "гПа")),
+            ("Облачность", cloud_text(chosen.cloud_layers)),
+            ("Погодные явления", weather_text(chosen.wx_string)),
+        ]
+        hints = {
+            "Ветер": "Градусы показывают, откуда дует ветер, стрелка — куда.",
+            "Облачность": "Высота основания каждого слоя над аэродромом в футах.",
+            "Погодные явления": chosen.wx_string,
+        }
+        for group in (readings, extra):
+            for col, (label, value) in zip(st.columns(4), group, strict=True):
+                col.caption(label, help=hints.get(label))
+                col.markdown(f"**{value}**")
     data = stats[
         (stats.airport_id == code)
         & (stats.window_start >= END - timedelta(hours=hours))

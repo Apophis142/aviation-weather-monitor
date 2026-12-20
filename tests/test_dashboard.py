@@ -127,3 +127,27 @@ def test_dashboard_mode(monkeypatch, mode, message):
     assert app.get(message)
     assert not app.get("plotly_chart")
     assert not app.get("bidi_component")
+
+
+def test_flight_categories_and_weather():
+    from src.dashboard import category_text, cloud_text, weather_text, wind_text
+
+    latest, _, alerts = snapshots()
+    table = table_rows(latest, alerts).set_index("airport_id")
+    assert table.loc["EDDH", "status"] == "Без предупреждений"
+    assert table.loc["EDDH", "category"] == "IFR"
+    assert table.loc["EBBR", "category"] == "Нет данных"
+    assert category_text(None) == category_text("null") == "Нет данных"
+    assert "→" in wind_text(table.loc["EHAM"])
+    assert wind_text(table.loc["EBBR"]) == "Штиль"
+    assert "800 фут." in cloud_text(table.loc["EGLL", "cloud_layers"])
+    assert "1600 фут." in cloud_text(table.loc["EGLL", "cloud_layers"])
+    assert weather_text("FG") == "Туман"
+    assert weather_text("XYZ") == "XYZ"
+    assert "Дымка" in weather_text("-SN BR")
+    app = AppTest.from_file("../src/dashboard.py", default_timeout=15).run()
+    assert not app.exception
+    assert any("Лётные условия: LIFR" in item.value for item in app.markdown)
+    app.selectbox[0].select("EBBR").run()
+    assert not app.exception
+    assert any("Лётные условия: Нет данных" in item.value for item in app.markdown)

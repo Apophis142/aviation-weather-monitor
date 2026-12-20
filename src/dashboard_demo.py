@@ -17,8 +17,18 @@ def snapshots():
         ("EBBR", 50.90, 4.48, 3, 0, None, None, False),
         ("EDDH", 53.63, 9.99, 1, 16, 22, 4000, False),
     ]
+    # Dew point, wind from, altimeter, category, weather and cloud bases (ft AGL).
+    details = {
+        "EHAM": (2, 270, 1010, "LIFR", "FG", [("OVC", 200)]),
+        "EGLL": (6, 220, 1002, "MVFR", "-RA", [("SCT", 800), ("BKN", 1600)]),
+        "EDDF": (0, 310, 1018, "VFR", None, [("FEW", 3500)]),
+        "LFPG": (3, 180, 1015, "VFR", None, [("SCT", 2600)]),
+        "EBBR": (None, None, None, None, None, []),
+        "EDDH": (0, 350, 1008, "IFR", "-SN BR", [("BKN", 800)]),
+    }
     latest, stats = [], []
     for code, lat, lon, temp, wind, gust, vis, bound in airports:
+        dewpoint, direction, pressure, category, weather, layers = details[code]
         latest.append(
             dict(
                 airport_id=code,
@@ -27,6 +37,13 @@ def snapshots():
                 lon=lon,
                 event_time=END - timedelta(minutes=10),
                 temperature_c=temp,
+                dewpoint_c=dewpoint,
+                wind_dir_degrees=direction,
+                wind_variable=False,
+                altimeter_hpa=pressure,
+                flight_category=category,
+                wx_string=weather,
+                cloud_layers=[dict(cover=cover, base_ft_agl=base) for cover, base in layers],
                 wind_speed_kt=wind,
                 wind_gust_kt=gust,
                 visibility_m=vis,

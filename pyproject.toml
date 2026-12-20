@@ -11,6 +11,7 @@ dependencies = [
     "plotly>=6,<7",
     "psycopg[binary]>=3.2,<4",
     "pydantic>=2.10,<3",
+    "python-dotenv>=1.2,<2",
     "quixstreams>=3.28.1,<4",
     "streamlit>=1.42,<2"
 ]

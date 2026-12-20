@@ -39,6 +39,16 @@ def dbf_rows(path):
                     )
 
 
+def unique_header(header):
+    """Preserve repeated AWC layer columns as sky_cover, sky_cover_2, ..."""
+    counts = Counter()
+    names = []
+    for name in header:
+        counts[name] += 1
+        names.append(name if counts[name] == 1 else f"{name}_{counts[name]}")
+    return names
+
+
 def rows(path):
     if path.suffix == ".zip":
         yield from dbf_rows(path)
@@ -49,6 +59,7 @@ def rows(path):
         header = next((r for r in reader if "raw_text" in r or "REPORT" in r), None)
         if not header:
             raise ValueError(f"{path}: missing report header")
+        header = unique_header(header)
         for row in reader:
             if row:
                 yield dict(zip(header, row, strict=True))
@@ -68,6 +79,37 @@ def remarks(text):
     return (
         re.split(r"/(?:OV|TM|FL|TP|SK|WX|TA|WV|TB|IC)\b", match[1], flags=re.I)[0].strip() or None
     )
+
+
+def optional(row, key):
+    value = row.get(key, "").strip()
+    return None if value.lower() in {"", "none", "null"} else value
+
+
+def measurement(row, key):
+    return number(optional(row, key) or "")
+
+
+def clouds(row):
+    for suffix in ("", "_2", "_3", "_4"):
+        cover = optional(row, "sky_cover" + suffix)
+        base = measurement(row, "cloud_base_ft_agl" + suffix)
+        if cover or base is not None:
+            yield dict(cover=cover, base_ft_agl=base)
+
+
+def hazards(row, kind):
+    for suffix in ("", "_2"):
+        prefix = kind + "_"
+        layer = dict(
+            type=optional(row, prefix + "type" + suffix),
+            intensity=optional(row, prefix + "intensity" + suffix),
+            base_ft_msl=measurement(row, prefix + "base_ft_msl" + suffix),
+            top_ft_msl=measurement(row, prefix + "top_ft_msl" + suffix),
+            frequency=optional(row, prefix + "freq" + suffix),
+        )
+        if any(value is not None for value in layer.values()):
+            yield layer
 
 
 def normalize(row, ingested_at):
@@ -106,10 +148,29 @@ def normalize(row, ingested_at):
         lon=longitude,
     )
     if not metar:
-        return Pirep(**common, remarks=remarks(text))
+        return Pirep(
+            **common,
+            remarks=remarks(text),
+            aircraft_ref=optional(row, "aircraft_ref"),
+            altitude_ft_msl=measurement(row, "altitude_ft_msl"),
+            turbulence=list(hazards(row, "turbulence")),
+            icing=list(hazards(row, "icing")),
+        )
     visibility = row["visibility_statute_mi"].strip()
     miles = number(visibility.removesuffix("+"))
+    pressure = measurement(row, "altim_in_hg")
+    category = optional(row, "flight_category")
+    variable = optional(row, "wind_dir_degrees") == "VRB" or bool(
+        re.search(r"\bVRB\d{2,3}(?:G\d{2,3})?(?:KT|MPS|KMH)\b", text.split(" RMK ")[0])
+    )
     return Metar(
+        dewpoint_c=measurement(row, "dewpoint_c"),
+        wind_variable=variable,
+        wind_dir_degrees=None if variable else measurement(row, "wind_dir_degrees"),
+        altimeter_hpa=round(pressure * 33.8638867, 1) if pressure and pressure > 0 else None,
+        cloud_layers=list(clouds(row)),
+        wx_string=optional(row, "wx_string"),
+        flight_category=category if category in {"VFR", "MVFR", "IFR", "LIFR"} else None,
         **common,
         temperature_c=number(row["temp_c"]),
         wind_speed_kt=number(row["wind_speed_kt"]),

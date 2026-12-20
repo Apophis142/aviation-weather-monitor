@@ -1,0 +1,313 @@
+import json
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from src.dashboard import COLORS, airport_map, snapshots, table_rows, trend, visibility
+
+
+@pytest.fixture(autouse=True)
+def demo_mode(monkeypatch):
+    monkeypatch.setenv("DASHBOARD_MODE", "demo")
+
+
+def test_dashboard_filters():
+    app = AppTest.from_file("../src/dashboard.py", default_timeout=15).run()
+    assert not app.exception
+    assert not app.tabs
+    assert app.selectbox[0].label == "Аэропорт"
+    assert "Амстердам, Схипхол (EHAM)" in app.selectbox[0].options
+    assert len(app.get("plotly_chart")) == 6
+    assert [s.value for s in app.subheader] == ["Амстердам, Схипхол (EHAM)"]
+    app.selectbox[0].select("EDDF").run()
+    assert any("≥ 9656 м" in item.value for item in app.markdown)
+    app.selectbox[0].select("EBBR").run()
+    assert not app.exception
+    assert any("Брюссель (EBBR)" in heading.value for heading in app.subheader)
+    app.selectbox[1].select(3).run()
+    assert not app.exception
+    assert len(app.get("plotly_chart")) == 3
+    assert any("Нет данных за этот период" in item.value for item in app.caption)
+
+
+def test_map_layers():
+    latest, _, alerts = snapshots()
+    outer, inner, markers = json.loads(airport_map(latest, alerts, "EHAM").to_json())["layers"]
+    other, _, unchanged = json.loads(airport_map(latest, alerts, "EGLL").to_json())["layers"]
+    assert markers == unchanged
+    assert markers["getRadius"] == 5
+    assert markers["pickable"]
+    assert outer["data"][0]["position"] == [4.77, 52.31]
+    assert other["data"][0]["position"] == [-0.46, 51.47]
+    assert outer["data"][0]["color"][3] < inner["data"][0]["color"][3]
+    assert {point["status"] for point in markers["data"]} == set(COLORS)
+    for point in markers["data"]:
+        assert point["color"][:3] == COLORS[point["status"]]
+        assert point["color"][3] < 255
+    assert markers["data"][2]["visibility"] == "≥ 9656 м"
+
+
+def test_map_selection(monkeypatch):
+    from types import SimpleNamespace
+
+    from src import dashboard
+
+    state = {
+        "airport": "EHAM",
+        "airport_codes": ["EHAM", "EGLL"],
+        "weather-map": SimpleNamespace(airport="EGLL"),
+    }
+    monkeypatch.setattr(dashboard.st, "session_state", state)
+    dashboard.select_from_map()
+    assert state["airport"] == "EGLL"
+    state["airport-table"] = SimpleNamespace(airport="EDDF")
+    state["airport_codes"].append("EDDF")
+    dashboard.open_airport()
+    assert state["airport"] == "EDDF"
+    assert state["view"] == "Карта"
+
+
+def test_airport_table():
+    app = AppTest.from_file("../src/dashboard.py", default_timeout=15).run()
+    app.selectbox[1].select(3).run()
+    app.radio[0].set_value("Все аэропорты").run()
+    assert not app.exception
+    assert app.caption[-1].value == "Показано 6 из 6"
+    component = app.get("bidi_component")[0].proto
+    assert component.component_name == "airport_table"
+    assert "overflow-wrap:anywhere" in component.css_content
+    latest, _, alerts = snapshots()
+    table = table_rows(latest, alerts).set_index("airport_id")
+    assert [item["text"] for item in table.loc["EHAM", "details"]] == [
+        "Низкая облачность 200 фут. < 1000 фут.",
+        "Туман (FG)",
+        "Порывы 35 уз. ≥ 35 уз.",
+        "Видимость 800 м < 1000 м",
+    ]
+    assert table.loc["EDDF", "details"] == []
+    app.multiselect[0].select("Есть предупреждение").run()
+    assert app.caption[-1].value == "Показано 3 из 6"
+    app.multiselect[1].select("low_visibility").run()
+    assert app.caption[-1].value == "Показано 1 из 6"
+    app.text_input[0].set_value("eham").run()
+    assert app.caption[-1].value == "Показано 1 из 6"
+    app.text_input[0].set_value("zzzz").run()
+    assert app.info
+    app.radio[0].set_value("Карта").run()
+    assert app.selectbox[1].value == 3
+    assert not app.exception
+
+
+def test_visibility():
+    assert visibility(0, False) == "0 м"
+    assert visibility(None, False) == "Нет данных"
+    _, stats, _ = snapshots()
+    chart = trend(stats[stats.airport_id == "EDDF"], "min_visibility_m", "#ffffff")
+    assert chart.data[0].y[-1] == 9656
+    assert chart.data[0].text[-1] == "≥ "
+
+
+def test_demo_severity():
+    from types import SimpleNamespace
+
+    from src.dashboard import alert_color
+
+    for rule, orange, red in [
+        ("low_visibility", 500, 499),
+        ("strong_wind", 34, 35),
+        ("wind_gust", 44, 45),
+    ]:
+        assert alert_color(SimpleNamespace(rule=rule, value=orange)) == "orange"
+        assert alert_color(SimpleNamespace(rule=rule, value=red)) == "red"
+
+
+@pytest.mark.parametrize("mode, message", [("live", "warning"), ("invalid", "error")])
+def test_dashboard_mode(monkeypatch, mode, message):
+    import psycopg
+
+    from src import db_sink
+
+    def missing_table():
+        raise psycopg.errors.UndefinedTable()
+
+    monkeypatch.setattr(db_sink, "connect", missing_table)
+    monkeypatch.setenv("DASHBOARD_MODE", mode)
+    app = AppTest.from_file("../src/dashboard.py", default_timeout=15).run()
+    assert not app.exception
+    assert app.get(message)
+    assert not app.get("plotly_chart")
+    assert not app.get("bidi_component")
+
+
+def test_flight_categories_and_weather():
+    from src.dashboard import category_text, cloud_text, weather_text, wind_text
+
+    latest, _, alerts = snapshots()
+    table = table_rows(latest, alerts).set_index("airport_id")
+    assert table.loc["EDDH", "status"] == "Есть предупреждение"
+    assert table.loc["EDDH", "category"] == "IFR"
+    assert table.loc["EBBR", "category"] == "Нет данных"
+    assert category_text(None) == category_text("null") == "Нет данных"
+    assert wind_text(table.loc["EHAM"]) == "20 уз., З (270°)"
+    assert wind_text(table.loc["EBBR"]) == "Штиль"
+    assert "800 фут." in cloud_text(table.loc["EGLL", "cloud_layers"])
+    assert "1600 фут." in cloud_text(table.loc["EGLL", "cloud_layers"])
+    assert weather_text("FG") == "Туман"
+    assert weather_text("XYZ") == "XYZ"
+    assert "Дымка" in weather_text("-SN BR")
+    app = AppTest.from_file("../src/dashboard.py", default_timeout=15).run()
+    assert not app.exception
+    assert any("Лётные условия: LIFR" in item.value for item in app.markdown)
+    app.selectbox[0].select("EBBR").run()
+    assert not app.exception
+    assert any("Лётные условия: Нет данных" in item.value for item in app.markdown)
+
+
+def test_parameter_help_and_direction():
+    from types import SimpleNamespace
+
+    from src.dashboard import PARAMETER_HELP, wind_text
+
+    app = AppTest.from_file("../src/dashboard.py", default_timeout=15).run()
+    assert not app.exception
+    assert {c.value for c in app.caption if c.proto.help} >= PARAMETER_HELP.keys()
+    assert len([m for m in app.markdown if m.proto.help]) == 7
+    wind = SimpleNamespace(wind_speed_kt=5, wind_dir_degrees=360, wind_variable=False)
+    assert wind_text(wind) == "5 уз., С (360°)"
+    wind.wind_dir_degrees = 225
+    assert wind_text(wind) == "5 уз., ЮЗ (225°)"
+    wind.wind_variable = True
+    assert wind_text(wind) == "5 уз., переменный"
+
+
+def test_weather_alert_rules():
+    from src.dashboard_demo import weather_alerts
+
+    layers = [{"cover": "SCT", "base_ft_agl": 200}, {"cover": "BKN", "base_ft_agl": 1000}]
+    assert not list(weather_alerts(layers, "BR VCTS -RA"))
+    layers.append({"cover": "OVC", "base_ft_agl": 499})
+    assert list(weather_alerts(layers, "+TSRA TS")) == [
+        ("low_ceiling", 499, 1000, "ft_agl", None),
+        ("thunderstorm", None, None, None, "+TSRA"),
+        ("heavy_precipitation", None, None, None, "+TSRA"),
+    ]
+    assert [a[0] for a in weather_alerts([], "-FZRA FZFG")] == ["freezing_rain", "fog"]
+
+
+def test_pilot_report_range_and_intensity():
+    from src.dashboard import pilot_warnings
+    from src.dashboard_demo import END, pilot_reports
+
+    reports = pilot_reports()
+    start = reports[0]["event_time"]
+    reports[0]["turbulence"] = [{"intensity": "NEG"}, {"intensity": "LGT-MOD"}]
+    reports.append(dict(reports[0], event_time=END))
+    warnings = list(pilot_warnings(reports, start, END))
+    assert len(warnings) == 1
+    assert warnings[0][1:] == ("Турбулентность (умеренная)", "orange")
+    assert list(pilot_warnings(reports, reports[1]["event_time"], END))[1][1:] == (
+        "Обледенение (сильное)",
+        "red",
+    )
+
+
+def test_six_independent_series():
+    from src.dashboard import CHART_HELP
+
+    _, stats, _ = snapshots()
+    data = stats[stats.airport_id == "EHAM"]
+    assert len(CHART_HELP) == 6
+    for field in CHART_HELP:
+        chart = trend(data, field, "#333333")
+        assert len(chart.data) == 1
+        assert list(chart.data[0].y) == list(data[field])
+    assert stats.loc[stats.airport_id == "EBBR", "max_wind_gust_kt"].isna().all()
+
+
+def test_new_alert_filters_and_period(monkeypatch):
+    from datetime import timedelta
+
+    from src import dashboard_demo
+
+    reports = dashboard_demo.pilot_reports()
+    reports[1]["event_time"] = dashboard_demo.END - timedelta(hours=4)
+    monkeypatch.setattr(dashboard_demo, "pilot_reports", lambda: reports)
+
+    app = AppTest.from_file("../src/dashboard.py", default_timeout=15).run()
+    title = "Предупреждения пилотов (PIREP) за выбранный период"
+    assert app.expander[0].label == title
+    assert any("Обледенение" in item.value for item in app.expander[0].markdown)
+    app.selectbox[1].select(3).run()
+    assert app.expander[0].label == title
+    assert not any("Обледенение" in item.value for item in app.expander[0].markdown)
+    assert any("Турбулентность" in item.value for item in app.expander[0].markdown)
+    app.radio[0].set_value("Все аэропорты").run()
+    app.multiselect[1].select("low_ceiling").run()
+    assert app.caption[-1].value == "Показано 2 из 6"
+    app.multiselect[1].select("thunderstorm").run()
+    assert app.caption[-1].value == "Показано 3 из 6"
+    assert not app.exception
+
+
+def test_pirep_live_without_nlp(monkeypatch):
+    from contextlib import nullcontext
+    from datetime import timedelta
+
+    from src import db_sink
+
+    def raw_reports(db, start, end):
+        return [
+            dict(
+                event_time=end - timedelta(minutes=1),
+                lat=None,
+                lon=None,
+                altitude_ft_msl=8000,
+                turbulence=[{"intensity": "MOD"}],
+                icing=[],
+            )
+        ]
+
+    monkeypatch.setenv("DASHBOARD_MODE", "live")
+    monkeypatch.setattr(db_sink, "connect", nullcontext)
+    monkeypatch.setattr(db_sink, "read_reports", raw_reports)
+    app = AppTest.from_file("../src/dashboard.py", default_timeout=15).run()
+    assert not app.exception
+    assert any("Турбулентность" in item.value for item in app.markdown)
+    assert not any("Обледенение" in item.value for item in app.markdown)
+    assert not app.get("plotly_chart")
+
+
+def test_table_severity_and_count():
+    latest, _, alerts = snapshots()
+    # Leave only orange warnings for London, and reverse input order.
+    alerts = alerts[alerts.rule != "thunderstorm"].iloc[::-1]
+    rows = table_rows(latest, alerts)
+    assert rows.level.tolist() == ["red", "red", "orange", "green", "green", "blue"]
+    assert rows.airport_id.tolist()[:3] == ["EHAM", "EDDH", "EGLL"]
+    assert [item["color"] for item in rows.iloc[0].details] == ["red", "orange", "orange", "orange"]
+    assert rows.airport_id.iloc[-1] == "EBBR"
+
+
+def test_periods_cover_midnight():
+    from datetime import timedelta
+
+    from src.dashboard import PERIODS
+    from src.dashboard_demo import END
+
+    app = AppTest.from_file("../src/dashboard.py", default_timeout=15).run()
+    assert app.selectbox[1].value == 24
+    assert app.selectbox[1].options == [
+        "Последние 24 часа",
+        "Последние 12 часов",
+        "Последние 6 часов",
+        "Последние 3 часа",
+    ]
+    _, stats, _ = snapshots()
+    for _, data in stats.groupby("airport_id"):
+        assert data.window_start.is_unique
+        assert data.is_final.sum() == 23
+        for hours in PERIODS:
+            assert len(data[data.window_start >= END - timedelta(hours=hours)]) == hours
+    app.selectbox[1].select(12).run()
+    assert not app.exception
+    assert len(json.loads(app.get("plotly_chart")[0].proto.spec)["data"][0]["x"]) == 12

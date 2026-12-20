@@ -46,7 +46,9 @@ def respond(request):
 
 def test_restart_and_keys(tmp_path):
     broker = Broker()
-    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+    with httpx.Client(
+        base_url="https://awc.invalid/cache/", transport=httpx.MockTransport(respond)
+    ) as client:
         for _ in range(2):
             with closing(open_state(tmp_path / "ids.db")) as db:
                 assert poll_once(client, broker, db)
@@ -60,7 +62,9 @@ def test_retry_partial_delivery(tmp_path):
     broker = Broker()
     broker.fail = True
     with closing(open_state(tmp_path / "ids.db")) as db:
-        with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        with httpx.Client(
+            base_url="https://awc.invalid/cache/", transport=httpx.MockTransport(respond)
+        ) as client:
             event = fetch(client, "metar")[0][0]
         events = [event, event.model_copy(update={"event_id": "correction"})]
         with pytest.raises(RuntimeError, match="1/2"):
@@ -79,7 +83,9 @@ def test_bad_metar_does_not_block_pirep(tmp_path):
     broker = Broker()
     with (
         closing(open_state(tmp_path / "ids.db")) as db,
-        httpx.Client(transport=httpx.MockTransport(bad_metar)) as client,
+        httpx.Client(
+            base_url="https://awc.invalid/cache/", transport=httpx.MockTransport(bad_metar)
+        ) as client,
     ):
         assert not poll_once(client, broker, db)
         assert [msg[0] for msg in broker.messages] == ["pirep.raw"]

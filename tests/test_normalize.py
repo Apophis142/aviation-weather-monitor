@@ -65,3 +65,60 @@ def test_legacy_dbf(tmp_path):
     with ZipFile(path, "w") as archive:
         archive.writestr("reports.dbf", header + fields + b"\r*" + data + b" " + data)
     assert list(rows(path)) == [IEM]
+
+
+def test_weather_layers(tmp_path):
+    path = tmp_path / "weather.csv"
+    path.write_text(
+        "raw_text,sky_cover,cloud_base_ft_agl,sky_cover,cloud_base_ft_agl,"
+        "sky_cover,cloud_base_ft_agl,sky_cover,cloud_base_ft_agl\n"
+        "TEST VRB05KT,FEW,300,,,BKN,900,OVC,2000\n"
+    )
+    row = (
+        AWC
+        | next(rows(path))
+        | dict(
+            wind_dir_degrees="0",
+            dewpoint_c="-4",
+            flight_category="IFR",
+            altim_in_hg="29.92",
+            wx_string="-RA BR",
+        )
+    )
+    event = normalize(row, NOW)
+    assert event.wind_variable and event.wind_dir_degrees is None
+    assert event.altimeter_hpa == 1013.2
+    assert event.dewpoint_c == -4 and event.wx_string == "-RA BR"
+    assert event.flight_category == "IFR"
+    assert [(c.cover, c.base_ft_agl) for c in event.cloud_layers] == [
+        ("FEW", 300),
+        ("BKN", 900),
+        ("OVC", 2000),
+    ]
+    assert normalize(AWC | {"flight_category": "null"}, NOW).flight_category is None
+    assert Metar.model_validate_json(kafka_message(event)[2]) == event
+
+
+def test_pirep_layers():
+    row = dict(
+        raw_text=REPORT,
+        observation_time=AWC["observation_time"],
+        latitude="",
+        longitude="",
+        aircraft_ref="B738",
+        altitude_ft_msl="8000",
+        turbulence_type="CAT",
+        turbulence_intensity="MOD",
+        turbulence_base_ft_msl="0",
+        turbulence_freq="OCNL",
+        turbulence_intensity_2="LGT",
+        icing_intensity="NEG",
+        icing_top_ft_msl="9000",
+    )
+    event = normalize(row, NOW)
+    assert event.aircraft_ref == "B738" and event.altitude_ft_msl == 8000
+    assert [layer.intensity for layer in event.turbulence] == ["MOD", "LGT"]
+    assert event.turbulence[0].base_ft_msl == 0
+    assert event.turbulence[0].frequency == "OCNL"
+    assert event.icing[0].top_ft_msl == 9000
+    assert Pirep.model_validate_json(kafka_message(event)[2]) == event

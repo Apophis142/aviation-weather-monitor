@@ -11,8 +11,9 @@ from pathlib import Path
 
 import httpx
 from confluent_kafka import KafkaException, Producer
+from dotenv import load_dotenv
 
-from .awc import FEEDS, fetch
+from .awc import FEEDS, awc_client, fetch
 from .normalize import kafka_message
 
 LOG = logging.getLogger(__name__)
@@ -25,7 +26,7 @@ def open_state(path):
     return db
 
 
-def publish(producer, db, events):
+def publish(producer, db, events, timeout_ms=30000):
     """Checkpoint only acknowledged IDs, including partial successes."""
     with db:
         db.execute("DELETE FROM sent WHERE confirmed < unixepoch() - 86400")
@@ -55,7 +56,7 @@ def publish(producer, db, events):
             seen.add(event.event_id)
             queued += 1
     finally:
-        remaining = producer.flush(35)
+        remaining = producer.flush(timeout_ms / 1000 + 5)
         with db:
             db.executemany("INSERT OR IGNORE INTO sent VALUES (?, unixepoch())", confirmed)
     if failures or remaining or len(confirmed) != queued:
@@ -64,12 +65,12 @@ def publish(producer, db, events):
     return len(confirmed)
 
 
-def poll_once(client, producer, db):
+def poll_once(client, producer, db, timeout_ms=30000):
     ok = True
     for feed in FEEDS:
         try:
             events, _ = fetch(client, feed)
-            sent = publish(producer, db, events)
+            sent = publish(producer, db, events, timeout_ms)
             LOG.info(
                 "%s: received=%d delivered=%d skipped=%d",
                 feed,
@@ -94,28 +95,38 @@ def poll_once(client, producer, db):
 
 
 def main():
+    load_dotenv()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--once", action="store_true")
-    parser.add_argument("--interval", type=int, default=60, help="seconds between polls")
-    parser.add_argument("--state", type=Path, default=Path("data/local/producer.sqlite3"))
+    parser.add_argument(
+        "--interval",
+        type=int,
+        default=os.getenv("PRODUCER_INTERVAL_SECONDS", "60"),
+        help="seconds between polls",
+    )
+    parser.add_argument(
+        "--state",
+        type=Path,
+        default=os.getenv("PRODUCER_STATE_PATH", "data/local/producer.sqlite3"),
+    )
     args = parser.parse_args()
     if args.interval <= 0:
         parser.error("--interval must be positive")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    producer = Producer(
-        {
-            "bootstrap.servers": os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092"),
-            "enable.idempotence": True,
-            "message.timeout.ms": 30000,
-        }
-    )
-    with (
-        closing(open_state(args.state)) as db,
-        httpx.Client(proxy="http://127.0.0.1:18888", trust_env=False, timeout=30) as client,
-    ):
+    timeout_ms = int(os.getenv("KAFKA_MESSAGE_TIMEOUT_MS", "30000"))
+    if timeout_ms <= 0 or not os.getenv("KAFKA_BOOTSTRAP_SERVERS"):
+        parser.error("Set KAFKA_BOOTSTRAP_SERVERS and a positive KAFKA_MESSAGE_TIMEOUT_MS")
+    with awc_client() as client, closing(open_state(args.state)) as db:
+        producer = Producer(
+            {
+                "bootstrap.servers": os.environ["KAFKA_BOOTSTRAP_SERVERS"],
+                "enable.idempotence": True,
+                "message.timeout.ms": timeout_ms,
+            }
+        )
         try:
             while True:
-                ok = poll_once(client, producer, db)
+                ok = poll_once(client, producer, db, timeout_ms)
                 if args.once:
                     return 0 if ok else 1
                 time.sleep(args.interval)

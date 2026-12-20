@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 import httpx
 from dotenv import load_dotenv
 
-from .normalize import normalize
+from .normalize import normalize, unique_header
 
 FEEDS = {
     "metar": "metars.cache.csv.gz",
@@ -56,6 +56,7 @@ def fetch(client: httpx.Client, feed: str):
         raise ValueError(f"{feed}: missing CSV columns {sorted(missing)}")
     records = 0
     events = []
+    header = unique_header(header)
     for row in reader:
         if not row:
             continue

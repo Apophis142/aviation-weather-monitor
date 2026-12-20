@@ -1,12 +1,14 @@
 """Run from the repository root with python -m streamlit run src/dashboard.py."""
 
 import json
+import os
 from datetime import timedelta
 
 import pandas as pd
 import plotly.graph_objects as go
 import pydeck as pdk
 import streamlit as st
+from dotenv import dotenv_values
 from pydeck.io.html import cdn_picker
 
 from src.dashboard_demo import END, snapshots
@@ -391,6 +393,15 @@ def disclaimer():
 
 def render():
     st.set_page_config(page_title="Погода в аэропортах", layout="wide")
+    mode = os.getenv("DASHBOARD_MODE", dotenv_values(".env").get("DASHBOARD_MODE", "demo"))
+    if mode != "demo":
+        st.title("Погода в аэропортах")
+        if mode == "live":
+            st.warning("Режим live недоступен. Чтение из PostgreSQL ещё не подключено.")
+        else:
+            st.error("Неизвестный режим. Проверьте DASHBOARD_MODE в .env.")
+        disclaimer()
+        return
     latest, stats, alerts = snapshots()
     st.caption(f"ДЕМО / ЗАПАДНАЯ ЕВРОПА / {END:%d.%m.%Y}, {END:%H:%M} UTC")
     st.title("Погода в аэропортах")

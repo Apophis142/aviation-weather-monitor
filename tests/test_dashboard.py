@@ -1,8 +1,14 @@
 import json
 
+import pytest
 from streamlit.testing.v1 import AppTest
 
 from src.dashboard import COLORS, airport_map, snapshots, table_rows, trend, visibility
+
+
+@pytest.fixture(autouse=True)
+def demo_mode(monkeypatch):
+    monkeypatch.setenv("DASHBOARD_MODE", "demo")
 
 
 def test_dashboard_filters():
@@ -111,3 +117,13 @@ def test_demo_severity():
     ]:
         assert alert_color(SimpleNamespace(rule=rule, value=orange)) == "orange"
         assert alert_color(SimpleNamespace(rule=rule, value=red)) == "red"
+
+
+@pytest.mark.parametrize("mode, message", [("live", "warning"), ("invalid", "error")])
+def test_dashboard_mode(monkeypatch, mode, message):
+    monkeypatch.setenv("DASHBOARD_MODE", mode)
+    app = AppTest.from_file("../src/dashboard.py", default_timeout=15).run()
+    assert not app.exception
+    assert app.get(message)
+    assert not app.get("plotly_chart")
+    assert not app.get("bidi_component")

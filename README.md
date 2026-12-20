@@ -28,3 +28,57 @@ Python, Apache Kafka, Quix Streams, PostgreSQL, Streamlit, Ollama, Docker Compos
 ## Статус
 
 Проект находится на стадии разработки. Система предназначена для учебной аналитики, а не для принятия решений о безопасности полётов.
+
+
+## Проверка в настроенном Dev Container
+
+```bash
+codex-container exec "uv run --offline --no-sync python -m pytest -q"
+codex-container exec "uv run --offline --no-sync python scripts/smoke_test.py"
+```
+
+Первая команда проверяет схемы и чтение локального CSV.gz. Вторая отправляет сообщение в Kafka `smoke.test`, читает его по полученному смещению и проверяет запись и чтение во временной таблице PostgreSQL.
+
+## Входные события Kafka
+
+Схемы входных событий описаны в `src/schemas.py`. В каждом JSONL одна строка соответствует одному сообщению. Все примеры синтетические.
+
+| Топик | Ключ | Примеры |
+|---|---|---|
+| `metar.raw` | `airport_id` | [METAR](data/samples/metar.raw.jsonl) |
+| `pirep.raw` | `event_id` | [PIREP](data/samples/pirep.raw.jsonl) |
+
+Время наблюдения — `event_time`, время получения — `ingested_at`. При сериализации используем UTC. Пропуски передаём как `null`. Для PIREP без подтверждённой привязки к аэропорту оставляем `airport_id` пустым (`null`). При `remarks: null` вызов модели пропускаем.
+
+Для EHAM за 12 декабря 2026 года в окне [20:00, 21:00) UTC ожидаем 2 наблюдения, среднюю температуру 3 °C, максимум `wind_speed_kt` 20 узлов и минимум видимости 800 м. Третья запись относится к следующему часу.
+
+### Проверка исходных данных
+
+Локальные снимки AWC храним в игнорируемом Git каталоге `data/local/`. Если оба файла уже есть, посмотреть заголовки, заполненность полей и примеры значений можно без сети.
+
+```bash
+codex-container exec "uv run --offline --no-sync python scripts/inspect_awc.py data/local/metars.cache.csv.gz data/local/aircraftreports.cache.csv.gz"
+```
+
+### Нормализация и подготовка данных для replay
+
+Из корня проекта можно проверить локальные снимки AWC и архивы IEM (CSV или ZIP с одной таблицей DBF). Для выгрузки JSONL передайте файлы одного типа и перенаправьте стандартный вывод. Сводка по файлам выводится в stderr.
+
+```bash
+codex-container exec "uv run --offline --no-sync python -m src.normalize --check data/local/*.gz data/local/*.csv data/local/*.zip"
+codex-container exec "uv run --offline --no-sync python -m src.normalize data/local/metars.cache.csv.gz > data/local/metar.raw.jsonl"
+codex-container exec "uv run --offline --no-sync python -m src.normalize data/local/pireps*.csv data/local/pireps*.zip > data/local/pirep.raw.jsonl"
+```
+
+Модуль работает локально. Для интеграции с producer функция `kafka_message(event)` возвращает имя топика, строковый ключ и JSON для отправки в UTF-8. Время наблюдения берём из `observation_time` AWC или `VALID` IEM (YYYYMMDDHHMM в UTC). При локальной обработке `ingested_at` фиксируется в начале чтения каждого файла.
+
+- `event_id` состоит из префикса `metar-` или `pirep-` и SHA-256 строки `время|станция|текст` в UTF-8. Время в UTC в формате Python `isoformat()` с суффиксом `+00:00`. Для PIREP станция пустая. В тексте последовательности пробельных символов заменяются одним пробелом, крайние пробелы убираются. Исправление текста создаёт новое событие. Разные служебные заголовки одной сводки могут дать разные ID. В пределах запуска сохраняется первое появление каждого ID.
+- METAR и SPECI используют `station_id` как `airport_id`. Температура в °C, ветер и порывы в узлах. Видимость в сухопутных милях умножаем на 1609,344. Для `6+` передаём `visibility_m: 9656.064` и `visibility_is_lower_bound: true`. По умолчанию флаг равен `false`. При отсутствии видимости значение равно `null`.
+- Из AWC aircraftreports выбираем только `report_type=PIREP`. В IEM исходный текст хранится в `REPORT`. Поле `remarks` содержит текст после `/RM` до следующей распознанной группы или конца сообщения. Служебные пометки могут требовать фильтрации перед NLP.
+- Если одна из координат отсутствует или выходит за допустимые границы, обе координаты становятся `null`. Такие наблюдения доступны для таблиц и статистики.
+
+### Проверка live-источников
+
+Модуль `src.awc` делает по одному GET к кэшам AWC [METAR](https://aviationweather.gov/data/cache/metars.cache.csv.gz) и [aircraftreports](https://aviationweather.gov/data/cache/aircraftreports.cache.csv.gz). После согласования сетевых запросов команду `python -m src.awc` можно запустить из корня проекта в окружении с зависимостями проекта и доступным локальным прокси `http://127.0.0.1:18888`. В контейнере адрес 127.0.0.1 относится к самому контейнеру.
+
+Проверка выводит HTTP-статус, Content-Type, Content-Encoding, формат тела после HTTP-декодирования и число строк и событий. HTTPX снимает транспортное сжатие, затем загрузчик проверяет сигнатуру gzip и разбирает CSV. При отказе прокси, редиректе или неожиданной схеме проверка останавливается. Записи в Kafka нет. ZIP с Shapefile используется только для исторических данных IEM.

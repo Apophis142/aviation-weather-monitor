@@ -13,7 +13,7 @@ import streamlit as st
 from dotenv import dotenv_values
 from pydeck.io.html import cdn_picker
 
-from src import db_sink
+from src import airports, db_sink
 from src.dashboard_demo import END, pilot_reports, snapshots
 
 NAMES = {
@@ -29,12 +29,48 @@ COLORS = {
     "Без предупреждений": [0, 125, 108],
     "Неполные данные": [36, 67, 117],
 }
+PENDING = "Нет оценки"
+LIVE_COLORS = {key: value for key, value in COLORS.items() if key != "Без предупреждений"}
+LIVE_COLORS[PENDING] = [106, 115, 129]
 SELECTED = [124, 58, 237]
 OPACITY = 185
 
 
 def airport_name(code):
     return f"{NAMES[code]} ({code})" if code in NAMES else code
+
+
+def station_label(code, info):
+    if not info:
+        return code
+    codes = " / ".join(dict.fromkeys(filter(None, (code, info["iata"]))))
+    return f"{info['name']} ({codes})"
+
+
+def live_stations(rows, directory):
+    stations = []
+    for row in rows:
+        code = row["airport_id"]
+        info = directory.get(code)
+        station = dict(
+            row,
+            name=station_label(code, info),
+            location="",
+            municipality=None,
+            country=None,
+            from_directory=False,
+            assessment_pending=True,
+        )
+        if info:
+            station.update(municipality=info["city"], country=info["country"])
+            location = [info["city"], info["country"]]
+            if info["elevation"] is not None:
+                location.append(f"Высота над уровнем моря {info['elevation']} фут.")
+            station["location"] = ", ".join(filter(None, location))
+            if row["lat"] is None or row["lon"] is None:
+                station.update(lat=info["lat"], lon=info["lon"], from_directory=True)
+        stations.append(station)
+    return pd.DataFrame(stations)
 
 
 def reading(value, unit, bound=False):
@@ -187,7 +223,7 @@ def indicators(chosen, alerts):
     with st.container(horizontal=True):
         if active.empty:
             label = status(chosen, set())
-            st.badge(label, color="blue" if label == "Неполные данные" else "green")
+            st.badge(label, color={PENDING: "gray", "Неполные данные": "blue"}.get(label, "green"))
         else:
             for alert in active.itertuples():
                 st.badge(alert_text(alert), color=alert_color(alert))
@@ -216,12 +252,17 @@ def map_component():
             const container = win.document.getElementById("map");
             const coords = win.document.querySelector("output");
             if (frame.deck) {
-              win.updateDeck({ layers: data.spec.layers }, frame.deck);
+              const update = { layers: data.spec.layers };
+              if (data.focus && frame.focusCode !== data.focus) {
+                update.initialViewState = data.spec.initialViewState;
+              }
+              win.updateDeck(update, frame.deck);
             } else {
               frame.deck = win.createDeck({
                 container, jsonInput: data.spec, tooltip: data.tooltip, showError: true
               });
             }
+            frame.focusCode = data.focus;
             frame.deck.setProps({
               onClick: ({ object }) => {
                 if (object?.code) setTriggerValue("airport", object.code);
@@ -263,9 +304,9 @@ def map_document():
     """ + cdn_picker(offline=True)
 
 
-def legend():
+def legend(colors):
     entries = []
-    for label, rgb in COLORS.items():
+    for label, rgb in colors.items():
         color = f"rgba({','.join(map(str, rgb))},{OPACITY / 255:.3f})"
         entries.append(
             f'<span><i style="display:inline-block;width:10px;height:10px;'
@@ -289,7 +330,7 @@ def status(row, warned):
         return "Есть предупреждение"
     if pd.isna(row.visibility_m) or pd.isna(row.wind_speed_kt) or pd.isna(row.temperature_c):
         return "Неполные данные"
-    return "Без предупреждений"
+    return PENDING if getattr(row, "assessment_pending", False) else "Без предупреждений"
 
 
 def airport_map(latest, alerts, selected):
@@ -298,14 +339,14 @@ def airport_map(latest, alerts, selected):
     selected_points = []
     for row in latest.dropna(subset=["lat", "lon"]).itertuples():
         label = status(row, warned)
-        color = COLORS[label]
+        color = (LIVE_COLORS if "assessment_pending" in latest else COLORS)[label]
         position = [row.lon, row.lat]
         if row.airport_id == selected:
             selected_points.append({"position": position, "color": SELECTED})
         points.append(
             dict(
                 position=position,
-                name=airport_name(row.airport_id),
+                name=getattr(row, "name", airport_name(row.airport_id)),
                 code=row.airport_id,
                 status=label,
                 color=[*color, OPACITY],
@@ -342,13 +383,15 @@ def airport_map(latest, alerts, selected):
             pickable=True,
         )
     )
+    view = dict(latitude=51.45, longitude=4.8, zoom=4.45, min_zoom=4, max_zoom=10)
+    if "assessment_pending" in latest:
+        lon, lat = selected_points[0]["position"] if selected_points else (0, 20)
+        view.update(latitude=lat, longitude=lon, zoom=5 if selected_points else 1, min_zoom=0)
     return pdk.Deck(
         layers=layers,
         map_provider="carto",
         map_style="light",
-        initial_view_state=pdk.ViewState(
-            latitude=51.45, longitude=4.8, zoom=4.45, min_zoom=4, max_zoom=10
-        ),
+        initial_view_state=pdk.ViewState(**view),
     )
 
 
@@ -389,7 +432,8 @@ def trend(data, column, color):
 def table_rows(latest, alerts):
     rows = latest.copy()
     warned = set(alerts.event_id)
-    rows["name"] = rows.airport_id.map(airport_name)
+    if "name" not in rows:
+        rows["name"] = rows.airport_id.map(airport_name)
     rows["category"] = rows.flight_category.map(category_text)
     rows["status"] = [status(row, warned) for row in rows.itertuples()]
     details = {}
@@ -401,10 +445,12 @@ def table_rows(latest, alerts):
         items.sort(key=lambda item: item["color"] != "red")
     rows["details"] = rows.event_id.map(lambda event: details.get(event, []))
     rows["level"] = [
-        items[0]["color"] if items else "blue" if label == "Неполные данные" else "green"
+        items[0]["color"]
+        if items
+        else {PENDING: "gray", "Неполные данные": "blue"}.get(label, "green")
         for items, label in zip(rows.details, rows.status, strict=True)
     ]
-    rows["severity"] = rows.level.map({"red": 3, "orange": 2, "green": 1, "blue": 0})
+    rows["severity"] = rows.level.map({"red": 3, "orange": 2, "green": 1, "gray": 1, "blue": 0})
     rows["count_alerts"] = rows.details.map(len)
     return rows.sort_values(["severity", "count_alerts", "name"], ascending=[False, False, True])
 
@@ -428,7 +474,9 @@ def table_component():
         th {background:#8881; font-weight:500; white-space:nowrap}
         td {border-top:1px solid #8884}
         th + th, td + td {border-left:1px solid #8884}
-        td:first-child {min-width:145px}
+        td:first-child {min-width:155px}
+        td:nth-child(2) {text-align:center}
+        .municipality {display:block; margin-top:2px; opacity:.76; font-size:13px}
         td:last-child {min-width:190px; overflow-wrap:anywhere}
         .indicator {display:flex; align-items:baseline; gap:7px}
         .indicator + .indicator {margin-top:4px}
@@ -438,7 +486,8 @@ def table_component():
         .orange {--dot:#ec8516}
         .green {--dot:#007d6c}
         .blue {--dot:#36609a}
-        td:nth-child(n+4):not(:last-child) {text-align:right; white-space:nowrap}
+        .gray {--dot:#6a7381}
+        td:nth-child(n+5):not(:last-child) {text-align:right; white-space:nowrap}
         button {font:inherit; color:inherit; cursor:pointer; padding:0; border:0;
                 background:none; text-align:left}
         tbody tr {cursor:pointer}
@@ -456,7 +505,7 @@ def table_component():
             item.className = "indicator " + color;
             item.textContent = text;
             item.title = {red:"Красный уровень", orange:"Оранжевый уровень",
-                          green:"Без предупреждений", blue:"Неполные данные"}[color];
+                          gray:"Нет оценки", green:"Без предупреждений", blue:"Неполные данные"}[color];
             cell.append(item);
           }
           function draw(key, direction) {
@@ -494,6 +543,12 @@ def table_component():
                   const link = document.createElement("button");
                   link.textContent = row.name;
                   cell.append(link);
+                  if (row.municipality) {
+                    const place = document.createElement("span");
+                    place.className = "municipality";
+                    place.textContent = row.municipality;
+                    cell.append(place);
+                  }
                 } else if (field === "details") {
                   for (const alert of row.details) indicator(cell, alert.text, alert.color);
                 } else if (field === "status") {
@@ -510,11 +565,28 @@ def table_component():
     )
 
 
+def search_stations(rows, query):
+    query = query.strip()
+    if not query:
+        return rows
+    if len(query) == 2 and rows.country.eq(query.upper()).any():
+        return rows[rows.country.eq(query.upper())]
+    return rows[
+        rows.name.str.contains(query, case=False, regex=False)
+        | rows.municipality.fillna("").str.contains(query, case=False, regex=False)
+    ]
+
+
 def airport_table(latest, alerts):
     rows = table_rows(latest, alerts)
-    search, states, rules = st.columns(3)
-    query = search.text_input("Поиск по названию или ICAO").strip()
-    labels = states.multiselect("Состояние", list(COLORS), placeholder="Все состояния")
+    search, states, rules, countries = st.columns([1.5, 1, 1.2, 0.9])
+    query = search.text_input(
+        "Поиск аэропорта",
+        placeholder="Название, город, ICAO, IATA или страна",
+        help="Поиск по названию и населённому пункту. Двухбуквенный код страны из списка фильтрует точно, например NL или US.",
+    )
+    colors = LIVE_COLORS if "assessment_pending" in rows else COLORS
+    labels = states.multiselect("Состояние", list(colors), placeholder="Все состояния")
     rule_names = {key: rule[0] for key, rule in (RULES | WEATHER_RULES).items()}
     types = rules.multiselect(
         "Предупреждения",
@@ -522,8 +594,15 @@ def airport_table(latest, alerts):
         placeholder="Все виды предупреждений",
         format_func=rule_names.get,
     )
-    if query:
-        rows = rows[rows.name.str.contains(query, case=False, regex=False)]
+    selected_countries = countries.multiselect(
+        "Страна",
+        sorted(rows.country.dropna().unique()),
+        placeholder="Все страны",
+        help="Двухбуквенный код страны ISO 3166-1. Можно выбрать несколько.",
+    )
+    rows = search_stations(rows, query)
+    if selected_countries:
+        rows = rows[rows.country.isin(selected_countries)]
     if labels:
         rows = rows[rows.status.isin(labels)]
     if types:
@@ -535,6 +614,7 @@ def airport_table(latest, alerts):
         return
     columns = {
         "name": "Аэропорт",
+        "country": "Страна",
         "status": "Состояние",
         "category": "Категория",
         "temperature_c": "°C",
@@ -544,12 +624,13 @@ def airport_table(latest, alerts):
         "details": "Предупреждения",
     }
     # Keep numeric visibility for sorting and its lower-bound notation for display.
-    records = rows[[*columns, "airport_id", "level", "severity"]].astype(object)
+    records = rows[[*columns, "airport_id", "municipality", "level", "severity"]].astype(object)
     records["visibility"] = [
         visibility(row.visibility_m, row.visibility_is_lower_bound) for row in rows.itertuples()
     ]
     hints = {
-        "name": "Название аэропорта и его код ICAO. Нажмите на строку, чтобы открыть карту.",
+        "name": "Под названием указан населённый пункт из OurAirports, если он известен. Нажмите на строку, чтобы открыть карту.",
+        "country": "Двухбуквенный код страны. Прочерк означает, что страна неизвестна.",
         "status": "Состояние по последней сводке и учебным правилам предупреждений.",
         "category": CATEGORY_HELP,
         "temperature_c": PARAMETER_HELP["Температура"],
@@ -618,38 +699,61 @@ def disclaimer():
 
 
 @st.fragment(run_every=60)
-def live_pireps(hours):
+def live_dashboard():
     end = datetime.now(UTC)
+    hours = st.session_state.get("period", PERIODS[0])
     start = end - timedelta(hours=hours)
     try:
         with db_sink.connect() as db:
             reports = db_sink.read_reports(db, start, end)
+            observations = db_sink.read_latest(db, start, end)
+            directory = airports.lookup(db, [r["airport_id"] for r in observations])
+            latest = live_stations(observations, directory)
+            st.caption(f"ПО ДАННЫМ POSTGRESQL / {end:%d.%m.%Y, %H:%M} UTC / METAR: {len(latest)}")
+            if latest.empty:
+                st.selectbox("Период", PERIODS, key="period", format_func=period_label)
+                st.info("За выбранный период нет сводок METAR.")
+                show_pilot_warnings(reports, start, end, expanded=True)
+                return
+            alerts = pd.DataFrame(db_sink.read_alerts(db, start, end))
+            if alerts.empty:
+                alerts = pd.DataFrame(columns=["event_id", "rule"])
+            code = st.session_state.get("airport")
+            if code not in latest.airport_id.values:
+                code = latest.sort_values("name").iloc[0].airport_id
+                st.session_state["airport"] = code
+            first_hour = end.replace(minute=0, second=0, microsecond=0) - timedelta(hours=hours - 1)
+            stats = pd.DataFrame(db_sink.read_stats(db, code, first_hour, end))
     except psycopg.errors.UndefinedTable:
-        st.warning("Таблица PIREP ещё не создана. Запустите python -m src.db_sink.")
+        st.warning("Таблицы ещё не созданы. Запустите python -m src.db_sink.")
         return
     except (psycopg.Error, KeyError, ValueError):
-        st.error("Не удалось прочитать PIREP. Проверьте подключение к PostgreSQL и формат данных.")
+        st.error("Не удалось прочитать данные. Проверьте подключение к PostgreSQL и формат данных.")
         return
-    st.caption(f"PIREP / PostgreSQL / {end:%d.%m.%Y, %H:%M} UTC / Сообщений: {len(reports)}")
-    show_pilot_warnings(reports, start, end, expanded=True)
+    st.caption(
+        f"Названия и сведения об аэропортах — OurAirports. Совпадений: {len(directory)} из {len(latest)}."
+    )
+    if alerts.empty:
+        st.caption("Нет результатов проверки предупреждений METAR. Состояние погоды не оценено.")
+    show_dashboard(latest, stats, alerts, reports, end, live=True)
 
 
 def render():
     st.set_page_config(page_title="Погода в аэропортах", layout="wide")
     mode = os.getenv("DASHBOARD_MODE", dotenv_values(".env").get("DASHBOARD_MODE", "demo"))
-    if mode != "demo":
-        st.title("Погода в аэропортах")
-        if mode == "live":
-            st.info("Рабочий режим PIREP. Данные METAR пока не подключены.")
-            hours = st.selectbox("Период", PERIODS, format_func=period_label)
-            live_pireps(hours)
-        else:
-            st.error("Неизвестный режим. Проверьте DASHBOARD_MODE в .env.")
-        disclaimer()
-        return
-    latest, stats, alerts = snapshots()
-    st.caption(f"ДЕМО / ЗАПАДНАЯ ЕВРОПА / {END:%d.%m.%Y}, {END:%H:%M} UTC")
+    if mode == "demo":
+        st.caption(f"ДЕМО / ЗАПАДНАЯ ЕВРОПА / {END:%d.%m.%Y}, {END:%H:%M} UTC")
     st.title("Погода в аэропортах")
+    if mode == "live":
+        live_dashboard()
+    elif mode == "demo":
+        show_dashboard(*snapshots(), pilot_reports(), END, live=False)
+    else:
+        st.error("Неизвестный режим. Проверьте DASHBOARD_MODE в .env.")
+    disclaimer()
+
+
+def show_dashboard(latest, stats, alerts, reports, end, *, live):
     st.radio(
         "Раздел",
         ["Карта", "Все аэропорты"],
@@ -663,13 +767,14 @@ def render():
             if key in st.session_state:
                 st.session_state[key] = st.session_state[key]
         airport_table(latest, alerts)
-        disclaimer()
         return
+    names = dict(zip(latest.airport_id, latest.name, strict=True)) if live else {}
+    label = names.get if live else airport_name
     selector, period = st.columns([3, 1])
     code = selector.selectbox(
         "Аэропорт",
-        sorted(latest.airport_id, key=airport_name),
-        format_func=airport_name,
+        sorted(latest.airport_id, key=label),
+        format_func=label,
         key="airport",
     )
     hours = period.selectbox("Период", PERIODS, key="period", format_func=period_label)
@@ -677,6 +782,7 @@ def render():
     map_component()(
         data={
             "spec": json.loads(deck.to_json()),
+            "focus": code if live else None,
             "tooltip": {
                 "text": "{name}\n{status}\nЛётные условия: {category}\n{temp}, ветер {wind}\nВидимость: {visibility}"
             },
@@ -686,12 +792,15 @@ def render():
         on_airport_change=select_from_map,
     )
     chosen = latest[latest.airport_id == code].iloc[0]
-    legend()
-    st.subheader(airport_name(code))
+    legend(LIVE_COLORS if live else COLORS)
+    st.subheader(label(code))
+    if live and chosen.location:
+        st.caption(chosen.location)
     indicators(chosen, alerts)
     if pd.notna(chosen.lat) and pd.notna(chosen.lon):
         st.caption(
-            f"Широта {chosen.lat:.4f}°, Долгота {chosen.lon:.4f}°",
+            f"Широта {chosen.lat:.4f}°, Долгота {chosen.lon:.4f}°"
+            + (" (OurAirports)" if live and chosen.from_directory else ""),
             help="Координаты аэродрома в градусах. Отрицательные значения означают южную широту или западную долготу.",
         )
     with st.container(border=True):
@@ -715,11 +824,23 @@ def render():
             for col, (label, value) in zip(st.columns(4), group, strict=True):
                 col.caption(label, help=hints[label])
                 col.markdown(f"**{value}**")
-    data = stats[
-        (stats.airport_id == code)
-        & (stats.window_start >= END - timedelta(hours=hours))
-        & (stats.window_start < END)
-    ].sort_values("window_start")
+    start = end - timedelta(hours=hours)
+    if stats.empty:
+        data = stats
+        st.caption("Часовая статистика за выбранный период пока не поступила.")
+    else:
+        data = stats[stats.airport_id == code].sort_values("window_start").tail(hours)
+        if live:
+            # Missing windows must not be joined by an interpolated line.
+            index = pd.date_range(
+                end=end.replace(minute=0, second=0, microsecond=0),
+                periods=hours,
+                freq="h",
+                name="window_start",
+            )
+            data = data.set_index("window_start").reindex(index).reset_index()
+            for field in ("is_final", "min_visibility_is_lower_bound"):
+                data[field] = data[field].eq(True)
     charts = [
         ("avg_temperature_c", "Средняя температура, °C", "#0c887d"),
         ("max_wind_speed_kt", "Максимальный ветер, уз.", "#4274c0"),
@@ -740,8 +861,7 @@ def render():
                     st.plotly_chart(trend(data, field, color), config={"displayModeBar": False})
                 else:
                     st.caption("Нет данных за этот период")
-    show_pilot_warnings(pilot_reports(), END - timedelta(hours=hours), END)
-    disclaimer()
+    show_pilot_warnings(reports, start, end)
 
 
 if __name__ == "__main__":

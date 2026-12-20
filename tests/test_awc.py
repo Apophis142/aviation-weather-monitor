@@ -1,0 +1,64 @@
+import gzip
+
+import httpx
+import pytest
+
+from src.awc import FEEDS, fetch
+
+CSV = b"""raw_text,observation_time,latitude,longitude,report_type
+ORD UA /RM LIGHT,2026-12-20T10:00:00Z,40,-90,PIREP
+ARP,2026-12-20T10:00:00Z,40,-90,AIREP
+"""
+
+
+@pytest.mark.parametrize(
+    "file_gzip,http_gzip", [(False, False), (True, False), (False, True), (True, True)]
+)
+def test_fetch(file_gzip, http_gzip):
+    def respond(request):
+        assert str(request.url) == FEEDS["aircraft"]
+        assert request.headers["accept-encoding"] == "identity"
+        body = gzip.compress(CSV) if file_gzip else CSV
+        if http_gzip:
+            return httpx.Response(
+                200, content=gzip.compress(body), headers={"Content-Encoding": "gzip"}
+            )
+        return httpx.Response(200, content=body)
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        events, stats = fetch(client, "aircraft")
+    assert stats["rows"] == 2
+    assert stats["file"] == ("gzip" if file_gzip else "csv")
+    assert len(events) == 1 and events[0].remarks == "LIGHT"
+
+
+@pytest.mark.parametrize("status", [200, 302, 403])
+def test_bad_response(status):
+    def respond(request):
+        return httpx.Response(status, content=b"<html>Error</html>", headers={"Location": "/other"})
+
+    with httpx.Client(transport=httpx.MockTransport(respond), follow_redirects=True) as client:
+        with pytest.raises(ValueError if status == 200 else httpx.HTTPStatusError):
+            fetch(client, "metar")
+
+
+def test_metar_octet_stream():
+    snapshot = (
+        b"raw_text,observation_time,latitude,longitude,station_id,temp_c,"
+        b"wind_speed_kt,wind_gust_kt,visibility_statute_mi\n"
+        b"METAR EHAM 201030Z,2026-12-20T10:30:00Z,52.31,4.77,EHAM,2,12,,6+\n"
+    )
+
+    def respond(request):
+        assert str(request.url) == FEEDS["metar"]
+        return httpx.Response(
+            200,
+            content=gzip.compress(snapshot),
+            headers={"Content-Type": "application/octet-stream"},
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        events, stats = fetch(client, "metar")
+    assert stats["file"] == "gzip"
+    assert len(events) == 1 and events[0].airport_id == "EHAM"
+    assert events[0].visibility_is_lower_bound

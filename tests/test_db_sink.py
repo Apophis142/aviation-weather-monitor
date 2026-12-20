@@ -178,3 +178,46 @@ def test_metar_postgres():
         (result,) = db_sink.read_stats(db, "EHAM", NOW, end)
         assert result["is_final"] and result["avg_temperature_c"] == 4
         assert result["avg_dewpoint_c"] is None
+
+
+@pytest.mark.skipif(os.getenv("TEST_PIREP_POSTGRES") != "1", reason="requires local PostgreSQL")
+def test_ourairports_snapshot(tmp_path):
+    import csv
+
+    from src import airports
+
+    path = tmp_path / "airports.csv"
+    with path.open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(airports.FIELDS)
+        writer.writerow(
+            [
+                1,
+                "EHAM",
+                "large_airport",
+                "Schiphol",
+                "Amsterdam",
+                "NL",
+                "EHAM",
+                "AMS",
+                "SHARED",
+                52.3,
+                4.7,
+                -11,
+            ]
+        )
+        writer.writerow(
+            [2, "TEST", "small_airport", "Other", "", "NL", "", "", "SHARED", 51, 4, ""]
+        )
+    with db_sink.connect() as db:
+        db.execute("SET search_path TO pg_temp")
+        for _ in range(2):
+            assert airports.import_csv(db, path) == 2
+        found = airports.lookup(db, ["EHAM", "SHARED", "TEST", "UNKNOWN"])
+        assert set(found) == {"EHAM", "TEST"}
+        assert found["EHAM"]["elevation"] == -11
+        assert found["TEST"]["iata"] is None
+        path.write_text(",".join(airports.FIELDS) + "\n")
+        with pytest.raises(ValueError):
+            airports.import_csv(db, path)
+        assert airports.lookup(db, ["EHAM"])["EHAM"]["iata"] == "AMS"

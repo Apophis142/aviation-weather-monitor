@@ -8,6 +8,7 @@ from dotenv import dotenv_values
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
+from . import airports
 from .schemas import INPUTS, Metar, MetarAlert, MetarStats, Pirep
 
 TOPICS = {
@@ -32,6 +33,7 @@ def connect():
 
 def initialize(db):
     with db.transaction():
+        airports.initialize(db)
         db.execute("""
             CREATE TABLE IF NOT EXISTS pirep_raw (
                 event_id text PRIMARY KEY,

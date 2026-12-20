@@ -1,0 +1,1 @@
+"""Aviation Weather Monitor application."""

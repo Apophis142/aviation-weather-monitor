@@ -1,0 +1,2 @@
+{"event_id":"demo-p1","airport_id":null,"event_time":"2026-12-12T20:00:00Z","ingested_at":"2026-12-12T20:01:00Z","lat":41.98,"lon":-87.9,"remarks":"MOD TURB DURG DESCENT","raw_text":"ORD UA /OV ORD /TM 2000 /FL080 /TP B738 /RM MOD TURB DURG DESCENT"}
+{"event_id":"demo-p2","airport_id":null,"event_time":"2026-12-12T20:10:00Z","ingested_at":"2026-12-12T20:11:00Z","lat":null,"lon":null,"remarks":null,"raw_text":"ORD UA /OV ORD /TM 2010 /FL090 /TP B738 /TB LGT"}

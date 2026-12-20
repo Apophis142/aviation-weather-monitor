@@ -12,7 +12,7 @@ def snapshots():
     airports = [
         ("EHAM", 52.31, 4.77, 2, 20, 35, 800, False),
         ("EGLL", 51.47, -0.46, 7, 27, 32, 5000, False),
-        ("EDDF", 50.03, 8.57, 4, 12, None, 9656, True),
+        ("EDDF", 50.03, 8.57, 4, 12, None, 9656.064, True),
         ("LFPG", 49.01, 2.55, 6, 9, None, 8500, False),
         ("EBBR", 50.90, 4.48, 3, 0, None, None, False),
         ("EDDH", 53.63, 9.99, 1, 16, 22, 4000, False),
@@ -67,33 +67,4 @@ def snapshots():
                 processed_at=END - timedelta(minutes=9),
             )
         )
-    reports = []
-    for i, (remarks, status, hazards, severity, phase) in enumerate(
-        [
-            ("MOD TURB DURG DESCENT", "ok", ["turbulence"], "moderate", "descent"),
-            ("LGT RIME ICING IN CLOUD", "ok", ["icing"], "light", "unknown"),
-            (None, "skipped", [], "unknown", "unknown"),
-            ("LLWS ON FINAL", "error", [], "unknown", "unknown"),
-        ]
-    ):
-        time = END - timedelta(minutes=15 + i * 44)
-        reports.append(
-            dict(
-                event_id=f"demo-p{i}",
-                airport_id=None,
-                event_time=time,
-                ingested_at=time + timedelta(seconds=30),
-                processed_at=time + timedelta(seconds=45),
-                lat=None,
-                lon=None,
-                remarks=remarks,
-                raw_text=f"ORD UA /TM {time:%H%M} /FL080 "
-                + (f"/RM {remarks}" if remarks else "/TB NEG"),
-                status=status,
-                hazards=hazards,
-                severity=severity,
-                flight_phase=phase,
-                model_version="demo",
-            )
-        )
-    return tuple(pd.DataFrame(rows) for rows in (latest, stats, alerts, reports))
+    return tuple(pd.DataFrame(rows) for rows in (latest, stats, alerts))

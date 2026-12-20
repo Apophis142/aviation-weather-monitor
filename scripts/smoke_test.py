@@ -7,10 +7,11 @@ from uuid import uuid4
 
 import psycopg
 from confluent_kafka import Consumer, Producer, TopicPartition
+from dotenv import load_dotenv
 
 
 def check_kafka() -> None:
-    broker = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
+    broker = os.environ["KAFKA_BOOTSTRAP_SERVERS"]
     topic = "smoke.test"
     token = uuid4().hex
     payload = json.dumps({"event_id": token, "type": "smoke"}).encode()
@@ -53,11 +54,11 @@ def check_kafka() -> None:
 
 def check_postgres() -> None:
     with psycopg.connect(
-        host=os.getenv("POSTGRES_HOST", "localhost"),
-        port=int(os.getenv("POSTGRES_PORT", "5432")),
-        dbname=os.getenv("POSTGRES_DB", "aviation"),
-        user=os.getenv("POSTGRES_USER", "aviation"),
-        password=os.getenv("POSTGRES_PASSWORD", "aviation_dev"),
+        host=os.environ["POSTGRES_HOST"],
+        port=int(os.environ["POSTGRES_PORT"]),
+        dbname=os.environ["POSTGRES_DB"],
+        user=os.environ["POSTGRES_USER"],
+        password=os.environ["POSTGRES_PASSWORD"],
         connect_timeout=10,
     ) as connection:
         with connection.cursor() as cursor:
@@ -70,6 +71,7 @@ def check_postgres() -> None:
 
 
 if __name__ == "__main__":
+    load_dotenv()
     check_kafka()
     check_postgres()
     print("OK: infrastructure smoke test passed")

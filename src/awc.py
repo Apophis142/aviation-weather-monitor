@@ -3,15 +3,17 @@
 import csv
 import gzip
 import io
+import os
 from datetime import UTC, datetime
 
 import httpx
+from dotenv import load_dotenv
 
 from .normalize import normalize
 
 FEEDS = {
-    "metar": "https://aviationweather.gov/data/cache/metars.cache.csv.gz",
-    "aircraft": "https://aviationweather.gov/data/cache/aircraftreports.cache.csv.gz",
+    "metar": "metars.cache.csv.gz",
+    "aircraft": "aircraftreports.cache.csv.gz",
 }
 COMMON = {"raw_text", "observation_time", "latitude", "longitude"}
 REQUIRED = {
@@ -19,6 +21,21 @@ REQUIRED = {
     | {"station_id", "temp_c", "wind_speed_kt", "wind_gust_kt", "visibility_statute_mi"},
     "aircraft": COMMON | {"report_type"},
 }
+
+
+def awc_client() -> httpx.Client:
+    proxy = os.getenv("AWC_PROXY_URL", "").strip()
+    if not proxy:
+        raise SystemExit("Set AWC_PROXY_URL in .env before requesting live data")
+    base = os.getenv("AWC_BASE_URL", "").strip()
+    if not base.startswith("https://"):
+        raise SystemExit("Set AWC_BASE_URL to an HTTPS endpoint")
+    return httpx.Client(
+        base_url=base,
+        proxy=proxy,
+        trust_env=False,
+        timeout=float(os.getenv("AWC_TIMEOUT_SECONDS", "30")),
+    )
 
 
 def fetch(client: httpx.Client, feed: str):
@@ -59,7 +76,8 @@ def fetch(client: httpx.Client, feed: str):
 
 
 if __name__ == "__main__":
-    with httpx.Client(proxy="http://127.0.0.1:18888", trust_env=False, timeout=30) as client:
+    load_dotenv()
+    with awc_client() as client:
         for feed in FEEDS:
             _, stats = fetch(client, feed)
             print(feed, stats)

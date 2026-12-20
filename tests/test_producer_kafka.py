@@ -37,7 +37,9 @@ def test_local_kafka(tmp_path):
     producer = RecordingProducer(
         {"bootstrap.servers": broker, "enable.idempotence": True, "message.timeout.ms": 30000}
     )
-    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+    with httpx.Client(
+        base_url="https://awc.invalid/cache/", transport=httpx.MockTransport(respond)
+    ) as client:
         events = [fetch(client, feed)[0][0] for feed in FEEDS]
     for expected in [2, 0]:
         with closing(open_state(tmp_path / "ids.db")) as db:

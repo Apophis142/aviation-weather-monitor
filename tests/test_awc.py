@@ -16,7 +16,7 @@ ARP,2026-12-20T10:00:00Z,40,-90,AIREP
 )
 def test_fetch(file_gzip, http_gzip):
     def respond(request):
-        assert str(request.url) == FEEDS["aircraft"]
+        assert request.url.path == "/cache/" + FEEDS["aircraft"]
         assert request.headers["accept-encoding"] == "identity"
         body = gzip.compress(CSV) if file_gzip else CSV
         if http_gzip:
@@ -25,7 +25,9 @@ def test_fetch(file_gzip, http_gzip):
             )
         return httpx.Response(200, content=body)
 
-    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+    with httpx.Client(
+        base_url="https://awc.invalid/cache/", transport=httpx.MockTransport(respond)
+    ) as client:
         events, stats = fetch(client, "aircraft")
     assert stats["rows"] == 2
     assert stats["file"] == ("gzip" if file_gzip else "csv")
@@ -37,7 +39,11 @@ def test_bad_response(status):
     def respond(request):
         return httpx.Response(status, content=b"<html>Error</html>", headers={"Location": "/other"})
 
-    with httpx.Client(transport=httpx.MockTransport(respond), follow_redirects=True) as client:
+    with httpx.Client(
+        base_url="https://awc.invalid/cache/",
+        transport=httpx.MockTransport(respond),
+        follow_redirects=True,
+    ) as client:
         with pytest.raises(ValueError if status == 200 else httpx.HTTPStatusError):
             fetch(client, "metar")
 
@@ -50,15 +56,38 @@ def test_metar_octet_stream():
     )
 
     def respond(request):
-        assert str(request.url) == FEEDS["metar"]
+        assert request.url.path == "/cache/" + FEEDS["metar"]
         return httpx.Response(
             200,
             content=gzip.compress(snapshot),
             headers={"Content-Type": "application/octet-stream"},
         )
 
-    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+    with httpx.Client(
+        base_url="https://awc.invalid/cache/", transport=httpx.MockTransport(respond)
+    ) as client:
         events, stats = fetch(client, "metar")
     assert stats["file"] == "gzip"
     assert len(events) == 1 and events[0].airport_id == "EHAM"
     assert events[0].visibility_is_lower_bound
+
+
+def test_live_client_requires_proxy(monkeypatch):
+    from src.awc import awc_client
+
+    monkeypatch.setenv("AWC_PROXY_URL", " ")
+    with pytest.raises(SystemExit, match="AWC_PROXY_URL"):
+        awc_client()
+
+
+def test_live_client_settings(monkeypatch):
+    from src.awc import awc_client
+
+    monkeypatch.setenv("AWC_PROXY_URL", "http://proxy.invalid")
+    monkeypatch.setenv("AWC_BASE_URL", "https://awc.invalid/snapshots")
+    monkeypatch.setenv("AWC_TIMEOUT_SECONDS", "17")
+    with awc_client() as client:
+        assert client.timeout.read == 17
+        assert str(client.build_request("GET", FEEDS["metar"]).url) == (
+            "https://awc.invalid/snapshots/metars.cache.csv.gz"
+        )

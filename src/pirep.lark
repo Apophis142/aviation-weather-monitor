@@ -1,0 +1,24 @@
+// Scan a complete remark. Incomplete modifier groups are allowed so that
+// a missing weather term does not prevent parsing the next observation.
+start: item*
+?item: PHASE | RUNWAY | event | JOIN | NOISE | LIGHTS | SUFFIX | POST_LEVEL | QUALIFIER | RANGE
+
+event: STATUS QUALIFIER? _qualified?
+     | _qualified
+_qualified: FREQUENCY intensity? _observation?
+          | intensity _observation?
+          | _observation
+intensity: LEVEL (RANGE LEVEL)?
+_observation: phenomenon (SUFFIX | POST_LEVEL)?
+?phenomenon: WEATHER | VISIBILITY | SIGNED_PRECIP
+
+// PHASE, WEATHER, LEVEL, FREQUENCY and STATUS come from the Python lexicon.
+RUNWAY.5: /(?:RWY|RY|RUNWAY) *(?:0?[1-9]|[12][0-9]|3[0-6])(?: *[LCR])?\b/
+VISIBILITY.5: /(?:VISIBILITY|VIS|FV) *(?:[0-9]+ [0-9]+\/[0-9]+|[0-9]+(?:[.\/][0-9]+)?)(?: *(?:SM|NM|MILES|MI|KM))?\b(?! *(?:[-\/]|M\b|FT\b))/
+SIGNED_PRECIP.5: /[+-] *(?:RA|SN|SHRA|SHSN|DZ|FZDZ|FZRA|RASN|GR|GS)\b/
+SUFFIX.6: /(?:NEGATIVE|NEG|NIL)(?= *[.,;]| *$)|NOT REPORTED\b|(?:ADVISOR(?:Y|IES)|ALERTS?)\b/
+QUALIFIER.2: /(?:ANY|OTHER|SIGNIFICANT|SIG|REPORTED)\b/
+JOIN.2: /AND\b|OR\b|\//
+LIGHTS.7: /(?:ON APCH|APCH|RWY|RY) LGT\b/
+NOISE: /[A-Z0-9]+|[^\s]/
+%ignore " "

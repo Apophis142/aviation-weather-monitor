@@ -58,6 +58,53 @@ KAFKA_BOOTSTRAP_SERVERS=localhost:9092 uv run --locked python -m src.processor
 Приложение работает до Ctrl+C или SIGTERM. При штатной остановке Quix
 завершает обработку и закрывает ресурсы. Открытые окна остаются открытыми.
 
+## Отдельный стенд для Live-прогона
+
+Запишите SHA сборки через `git rev-parse HEAD`. Для командной приёмки сверьте
+его с согласованной ревизией. Используйте новое имя Compose-проекта, свободные
+локальные порты и отдельные пути для RocksDB процессора и SQLite producer.
+Для штатного DB sink оставьте `PROCESSOR_TOPIC_PREFIX` пустым. Настройки
+подключения должны совпадать во всех терминалах стенда.
+
+```bash
+export COMPOSE_PROJECT_NAME=awm-live-check KAFKA_HOST_PORT=39162 POSTGRES_PORT=35462
+export KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:39162 POSTGRES_HOST=127.0.0.1
+export PROCESSOR_STATE_DIR="$PWD/data/local/$COMPOSE_PROJECT_NAME/processor"
+export PRODUCER_STATE_PATH="$PWD/data/local/$COMPOSE_PROJECT_NAME/producer.sqlite3"
+export PROCESSOR_GROUP=metar-processor-v1 PROCESSOR_TOPIC_PREFIX=
+export STREAMLIT_SERVER_ADDRESS=127.0.0.1 STREAMLIT_SERVER_PORT=18562
+make config
+docker compose up -d kafka kafka-init postgres
+make ps
+```
+
+Подключение PostgreSQL задайте как в [.env.example](../.env.example) с учётом
+выбранного порта. После успешного завершения `kafka-init` запустите
+`make run-processor`, `make run-sink` и `make run-ui` в отдельных
+терминалах. Через `make processor-assignment` проверьте назначение всех
+шести партиций `metar.raw`. Откройте Live UI до запуска producer, чтобы
+увидеть изменение в том же сеансе браузера.
+
+Для AWC установите `AWC_BASE_URL=https://aviationweather.gov/data/cache/`.
+При прямом доступе оставьте `AWC_PROXY_URL` пустым. Если сеть требует
+прокси, укажите его URL в локальном окружении producer.
+Для публичных CSV-снимков токен AWC не требуется. Параметры аутентификации
+прокси, если они нужны, предоставляет владелец прокси. Проверьте доступ
+командой `make check-awc`. Для одного опроса выполните `make produce-once`,
+для периодического — `make run-producer`. При двух раздельных опросах
+сохраняйте SQLite этого стенда и учитывайте минутный интервал обновления
+снимков. Оба источника документированы в
+[AWC Data API](https://aviationweather.gov/data/api/#cache).
+
+Сверьте сырые события по `event_id`, статистику по паре
+`(airport_id, window_start)`, предупреждения по `(event_id, rule)`.
+Читайте выходы processor с `read_committed`. В Live UI учитывайте,
+что метки METAR относятся к последнему наблюдению аэропорта. Если у него
+нет срабатываний, используйте для проверки алертов [сценарий 6.1](../results/stream-6.1/README.md).
+Для PIREP сверяйте видимые структурированные слои с `pirep_raw`.
+После проверки остановите процессы с хоста и выполните
+`docker compose stop -t 30 kafka postgres` с тем же именем проекта.
+
 ## Обработка
 
 1. Из `metar.raw` поступает JSON UTF-8. Обработчик проверяет [входную модель](../src/schemas.py),

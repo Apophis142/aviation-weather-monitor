@@ -33,7 +33,7 @@ Python, Apache Kafka, Quix Streams, PostgreSQL, Streamlit, Ollama, Docker Compos
 
 1. Запустите инфраструктуру командой `make up`. В `make ps` проверьте готовность Kafka и PostgreSQL и успешное завершение `kafka-init`.
 2. Запустите обработчик через `make up-processor`. В отдельных терминалах запустите `make run-sink` и `make run-ui`.
-3. При настроенном доступе к AWC выполните `make produce-once` для одного цикла или `make run-producer` для непрерывного опроса.
+3. Выполните `make produce-once` для одного цикла AWC или `make run-producer` для непрерывного опроса. При прямом доступе к AWC оставьте `AWC_PROXY_URL` пустым. Проверить доступ можно через `make check-awc`.
 4. Остановите локальные процессы через Ctrl+C, затем выполните `make down`. Тома сохранятся.
 
 Изменить число реплик можно через `make scale-processor REPLICAS=3`. Для диагностики доступны `make processor-assignment`, `make topics`, `make lag` и [инструкция по проверке обработчика](docs/processor.md#изолированная-проверка).

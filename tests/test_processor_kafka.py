@@ -2,10 +2,11 @@
 
 import json
 import os
+import shlex
 import signal
 import subprocess
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from contextlib import closing, contextmanager
 from itertools import pairwise
 from pathlib import Path
@@ -15,9 +16,11 @@ from uuid import uuid4
 import pytest
 from confluent_kafka import (
     Consumer,
+    ConsumerGroupState,
     ConsumerGroupTopicPartitions,
     IsolationLevel,
     KafkaError,
+    KafkaException,
     Producer,
     TopicPartition,
 )
@@ -28,6 +31,7 @@ from quixstreams.state.rocksdb.ttl_codec import decode_ttl_value
 from src.schemas import MetarAlert, MetarStats
 
 BROKER = os.getenv("TEST_METAR_KAFKA")
+COMPOSE_PROJECT = os.getenv("TEST_METAR_COMPOSE_PROJECT")
 pytestmark = pytest.mark.skipif(
     not BROKER, reason="set TEST_METAR_KAFKA to a local test broker address"
 )
@@ -105,24 +109,37 @@ class KafkaRun:
                     self.process.kill()
                     self.process.wait()
 
-    def send(self, partition, *events, key=None):
+    def send(self, partition, *events, key=None, on_delivery=None):
         for row in events:
             self.producer.produce(
                 self.raw,
                 partition=partition,
                 key=key or row["airport_id"].encode(),
                 value=json.dumps(row).encode(),
+                on_delivery=on_delivery,
             )
         assert self.producer.flush(10) == 0
 
-    def offset(self):
-        request = ConsumerGroupTopicPartitions(self.group, [TopicPartition(self.raw, 0)])
+    def offsets(self, partitions):
+        request = ConsumerGroupTopicPartitions(
+            self.group, [TopicPartition(self.raw, partition) for partition in partitions]
+        )
         result = self.admin.list_consumer_group_offsets(
             [request], require_stable=True, request_timeout=10
         )
-        (partition,) = result[self.group].result().topic_partitions
-        assert not partition.error
-        return partition.offset
+        positions = result[self.group].result().topic_partitions
+        for partition in positions:
+            error = partition.error
+            if error is not None and error.code() != KafkaError.UNSTABLE_OFFSET_COMMIT:
+                raise KafkaException(error)
+        # The coordinator can briefly withhold an offset while a transaction
+        # is settling. Treat it as unavailable until a stable fetch succeeds.
+        return {
+            partition.partition: partition.offset for partition in positions if not partition.error
+        }
+
+    def offset(self):
+        return self.offsets([0]).get(0)
 
     def wait_offset(self, expected):
         # After SIGKILL the broker may first have to expire the previous session/transaction.
@@ -167,7 +184,10 @@ class KafkaRun:
                     assert self.process.poll() is None, self.log.read_text()
                 elif len(finished) == len(partitions):
                     return records
-                assert monotonic() < deadline, (records, self.log.read_text())
+                assert monotonic() < deadline, (
+                    records,
+                    self.log.read_text() if self.log.exists() else "See Compose processor logs",
+                )
                 msg = reader.poll(0.5)
                 if msg is None:
                     continue
@@ -344,3 +364,136 @@ def control(tmp_path_factory):
 @pytest.mark.parametrize("mode", ["warm", "cold", "before", "after"])
 def test_processor_recovery(tmp_path, control, mode):
     assert recovery_run(tmp_path, mode) == control
+
+
+# These keys cover partitions 0..5 with librdkafka's keyed default partitioner.
+AIRPORTS = ("LFPG", "EDDF", "EHAM", "KDEN", "EGLL", "KSFO")
+
+
+def wait_assignment(run, replicas):
+    deadline = monotonic() + 90
+    while monotonic() < deadline:
+        future = run.admin.describe_consumer_groups([run.group], request_timeout=10)[run.group]
+        try:
+            group = future.result()
+        except KafkaException as exc:
+            if exc.args[0].code() != KafkaError.GROUP_ID_NOT_FOUND:
+                raise
+        else:
+            if group.state == ConsumerGroupState.STABLE and len(group.members) == replicas:
+                assignment = {
+                    member.host: sorted(
+                        tp.partition
+                        for tp in member.assignment.topic_partitions
+                        if tp.topic == run.raw
+                    )
+                    for member in group.members
+                }
+                assert len(assignment) == replicas
+                assert all(assignment.values()), assignment
+                assert sorted(p for partitions in assignment.values() for p in partitions) == list(
+                    range(6)
+                ), assignment
+                print(f"{run.group}, {replicas} replica(s): {assignment}", flush=True)
+                return {p: owner for owner, partitions in assignment.items() for p in partitions}
+        sleep(0.5)
+    pytest.fail(f"{run.group} did not stabilize with {replicas} replica(s)")
+
+
+def send_scale_batch(run, batch, expected_offset):
+    def check_delivery(error, message):
+        assert not error, error
+        assert message.partition() == AIRPORTS.index(message.key().decode())
+
+    # RD_KAFKA_PARTITION_UA delegates partition selection to the producer.
+    run.send(-1, *batch, on_delivery=check_delivery)
+    expected = dict.fromkeys(range(6), expected_offset)
+    deadline = monotonic() + 90
+    while (offsets := run.offsets(range(6))) != expected:
+        assert monotonic() < deadline, (expected, offsets)
+        sleep(0.25)
+
+
+def output_counts(records):
+    return Counter(row.model_dump_json(exclude={"processed_at"}) for row in records)
+
+
+@pytest.mark.skipif(not COMPOSE_PROJECT, reason="set TEST_METAR_COMPOSE_PROJECT for scaling")
+def test_processor_compose_scaling(tmp_path):
+    assert COMPOSE_PROJECT.startswith("awm-scale-"), "Use a private awm-scale-* project"
+    compose = [
+        *shlex.split(os.getenv("TEST_METAR_COMPOSE", "docker compose")),
+        "-p",
+        COMPOSE_PROJECT,
+    ]
+    # The test owns the processor service in this isolated project.
+    assert not subprocess.check_output(
+        [*compose, "ps", "-q", "processor"], stdin=subprocess.DEVNULL, timeout=30
+    ).strip()
+    run = KafkaRun(tmp_path)
+    env = dict(os.environ, PROCESSOR_GROUP=run.group, PROCESSOR_TOPIC_PREFIX=run.prefix)
+
+    def compose_processor(*args):
+        subprocess.run([*compose, *args, "processor"], env=env, check=True, timeout=240)
+
+    seed = [event(a, f"{a}-seed", "20:10:00", temperature_c=2, wx_string="FG") for a in AIRPORTS]
+    second = [
+        event(a, f"{a}-second", "20:30:00", temperature_c=6, wind_speed_kt=25) for a in AIRPORTS
+    ]
+    third = [event(a, f"{a}-third", "20:45:00", temperature_c=10) for a in AIRPORTS]
+    boundary = [event(a, f"{a}-close", "21:10:00") for a in AIRPORTS]
+    batches = [(seed, 1), (seed, 2), (second, 3), (second, 4), (third + boundary, 6)]
+
+    try:
+        compose_processor("up", "-d", "--build", "--no-deps", "--scale", "processor=1")
+        first_owners = wait_assignment(run, 1)
+        send_scale_batch(run, *batches[0])
+        first_output = run.read()
+        assert len(first_output) == 12
+
+        compose_processor("up", "-d", "--no-deps", "--no-recreate", "--scale", "processor=3")
+        three_owners = wait_assignment(run, 3)
+        moved_up = [p for p in range(6) if three_owners[p] != first_owners[p]]
+        assert moved_up
+        send_scale_batch(run, *batches[1])
+        assert output_counts(run.read()) == output_counts(first_output)
+        send_scale_batch(run, *batches[2])
+        second_output = run.read()
+        assert len(second_output) == 24
+        for partition in moved_up:
+            airport = AIRPORTS[partition]
+            assert any(
+                row.airport_id == airport
+                and isinstance(row, MetarStats)
+                and (row.observation_count, row.avg_temperature_c, row.is_final) == (2, 4, False)
+                for row in second_output
+            )
+            print(f"{airport} [{partition}] scale-up: 1 → 2 observations, mean 2 → 4 °C")
+
+        compose_processor("up", "-d", "--no-deps", "--no-recreate", "--scale", "processor=1")
+        final_owners = wait_assignment(run, 1)
+        moved_down = [p for p in range(6) if final_owners[p] != three_owners[p]]
+        assert moved_down
+        send_scale_batch(run, *batches[3])
+        assert output_counts(run.read()) == output_counts(second_output)
+        send_scale_batch(run, *batches[4])
+    finally:
+        compose_processor("stop")
+
+    scaled = run.read()
+    stats = [row for row in scaled if isinstance(row, MetarStats)]
+    alerts = [row for row in scaled if isinstance(row, MetarAlert)]
+    finals = [row for row in stats if row.is_final]
+    assert sorted(
+        (row.airport_id, row.observation_count, row.avg_temperature_c) for row in finals
+    ) == sorted((airport, 3, 6) for airport in AIRPORTS)
+    assert (len(stats), len(alerts)) == (30, 12)
+    print(f"Scale-down moved {[AIRPORTS[p] for p in moved_down]}: final count 3, mean 6 °C")
+
+    reference = KafkaRun(tmp_path / "control")
+    reference.log.parent.mkdir()
+    with reference.running():
+        for batch, offset in batches:
+            send_scale_batch(reference, batch, offset)
+    assert output_counts(scaled) == output_counts(reference.read())
+    print("read_committed: 30 snapshots (6 final), 12 alerts; content and counts match control")

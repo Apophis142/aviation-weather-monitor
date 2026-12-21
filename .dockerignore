@@ -4,6 +4,7 @@
 .env.*
 !.env.example
 .devcontainer
+/data/local/
 **/__pycache__/
 .ruff_cache
 .pytest_cache

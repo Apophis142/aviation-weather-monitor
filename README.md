@@ -25,6 +25,19 @@ Aviation Weather Monitor — система масштабируемой пот�
 
 Python, Apache Kafka, Quix Streams, PostgreSQL, Streamlit, Ollama, Docker Compose.
 
+## Локальный запуск
+
+Из корня проекта выполните `make help` для списка команд и `make sync` для установки зависимостей через uv. Для демонстрации интерфейса на синтетических данных достаточно `make demo`.
+
+Для работы с Kafka и PostgreSQL настройте `.env` по [.env.example](.env.example). При запуске приложений с хоста Makefile задаёт `KAFKA_BOOTSTRAP_SERVERS=localhost:9092` и `POSTGRES_HOST=localhost` поверх `.env`. Для другого стенда передайте адреса через окружение или аргументы Make.
+
+1. Запустите инфраструктуру командой `make up`. В `make ps` проверьте готовность Kafka и PostgreSQL и успешное завершение `kafka-init`.
+2. Запустите обработчик через `make up-processor`. В отдельных терминалах запустите `make run-sink` и `make run-ui`.
+3. При настроенном доступе к AWC выполните `make produce-once` для одного цикла или `make run-producer` для непрерывного опроса.
+4. Остановите локальные процессы через Ctrl+C, затем выполните `make down`. Тома сохранятся.
+
+Изменить число реплик можно через `make scale-processor REPLICAS=3`. Для диагностики доступны `make processor-assignment`, `make topics`, `make lag` и [инструкция по проверке обработчика](docs/processor.md#изолированная-проверка).
+
 ## Статус
 
 Проект находится на стадии разработки. Система предназначена для учебной аналитики, а не для принятия решений о безопасности полётов.

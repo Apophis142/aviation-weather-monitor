@@ -103,12 +103,15 @@ def snapshots():
         "EBBR": (None, None, None, None, None, []),
         "EDDH": (0, 350, 1008, "IFR", "-FZRA BR", [("BKN", 800)]),
     }
+    countries = {"EHAM": "NL", "EGLL": "GB", "EDDF": "DE", "LFPG": "FR", "EBBR": "BE", "EDDH": "DE"}
     latest, stats = [], []
     for code, lat, lon, temp, wind, gust, vis, bound in airports:
         dewpoint, direction, pressure, category, weather, layers = details[code]
         latest.append(
             dict(
                 airport_id=code,
+                country=countries[code],
+                municipality=None,
                 event_id=f"demo-{code}",
                 lat=lat,
                 lon=lon,

@@ -24,6 +24,7 @@ def message():
         turbulence=[{"intensity": "MOD"}],
     )
     msg = Mock()
+    msg.topic.return_value = "pirep.raw"
     msg.key.return_value = b"test-report"
     msg.value.return_value = report.model_dump_json().encode()
     msg.error.return_value = None
@@ -69,3 +70,154 @@ def test_postgres_roundtrip():
         assert len(rows) == 1
         assert rows[0]["turbulence"][0]["intensity"] == "MOD"
         assert not db_sink.read_reports(db, NOW - timedelta(hours=1), NOW)
+
+
+def metar_message(topic, **fields):
+    import json
+
+    msg = Mock()
+    msg.topic.return_value = topic
+    msg.key.return_value = b"EHAM"
+    msg.error.return_value = None
+    msg.value.return_value = json.dumps({"airport_id": "EHAM", **fields}, default=str).encode()
+    return msg
+
+
+def window(**changes):
+    fields = dict(
+        window_start=NOW,
+        window_end=NOW + timedelta(hours=1),
+        observation_count=2,
+        avg_temperature_c=3,
+        max_wind_speed_kt=20,
+        min_visibility_m=800,
+        min_visibility_is_lower_bound=False,
+        is_final=False,
+        processed_at=NOW + timedelta(minutes=30),
+    )
+    return metar_message("metar.stats", **(fields | changes))
+
+
+def test_metar_validation_before_commit():
+    db, consumer = Mock(), Mock()
+    for msg in (
+        window(window_end=NOW),
+        window(processed_at=NOW.replace(tzinfo=None)),
+        window(observation_count=0),
+        metar_message(
+            "metar.alerts",
+            event_id="a",
+            event_time=NOW,
+            processed_at=NOW,
+            rule="fog",
+            value=5,
+            threshold=3,
+            unit="m",
+        ),
+    ):
+        with pytest.raises(ValueError):
+            db_sink.persist(db, consumer, msg)
+    db.execute.assert_not_called()
+    consumer.commit.assert_not_called()
+
+
+@pytest.mark.skipif(os.getenv("TEST_PIREP_POSTGRES") != "1", reason="requires local PostgreSQL")
+def test_metar_postgres():
+    from pathlib import Path
+
+    from src.schemas import Metar
+
+    consumer = Mock()
+    consumer.commit.return_value = []
+    end = NOW + timedelta(hours=1)
+    sample = Path("data/samples/metar.raw.jsonl").read_text().splitlines()[0]
+    fields = Metar.model_validate_json(sample).model_dump()
+    fields.update(event_time=NOW, ingested_at=NOW, event_id="a")
+    with db_sink.connect() as db:
+        db.execute("SET search_path TO pg_temp")
+        db_sink.initialize(db)
+        db_sink.initialize(db)
+        for changes in (
+            {},
+            {},
+            {"event_id": "b", "ingested_at": NOW + timedelta(minutes=1)},
+            {"event_id": "c", "event_time": end},
+        ):
+            db_sink.persist(db, consumer, metar_message("metar.raw", **(fields | changes)))
+        assert db.execute("SELECT count(*) FROM metar_raw").fetchone()[0] == 3
+        assert [row["event_id"] for row in db_sink.read_latest(db, NOW, end)] == ["b"]
+
+        for rule, value, threshold, unit, code in [
+            ("wind_gust", 35, 35, "kt", None),
+            ("fog", None, None, None, "FG"),
+        ]:
+            msg = metar_message(
+                "metar.alerts",
+                event_id="b",
+                event_time=NOW,
+                processed_at=NOW,
+                rule=rule,
+                value=value,
+                threshold=threshold,
+                unit=unit,
+                wx_code=code,
+            )
+            db_sink.persist(db, consumer, msg)
+            db_sink.persist(db, consumer, msg)
+        assert len(db_sink.read_alerts(db, NOW, end)) == 2
+        assert db_sink.read_alerts(db, NOW, end, "EHAM", "fog")[0]["wx_code"] == "FG"
+        assert not db_sink.read_alerts(db, NOW, end, "EDDF")
+
+        for msg in (
+            window(),
+            window(avg_temperature_c=1, processed_at=NOW),
+            window(is_final=True, avg_temperature_c=4),
+            window(avg_temperature_c=5, processed_at=end),
+        ):
+            db_sink.persist(db, consumer, msg)
+        (result,) = db_sink.read_stats(db, "EHAM", NOW, end)
+        assert result["is_final"] and result["avg_temperature_c"] == 4
+        assert result["avg_dewpoint_c"] is None
+
+
+@pytest.mark.skipif(os.getenv("TEST_PIREP_POSTGRES") != "1", reason="requires local PostgreSQL")
+def test_ourairports_snapshot(tmp_path):
+    import csv
+
+    from src import airports
+
+    path = tmp_path / "airports.csv"
+    with path.open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(airports.FIELDS)
+        writer.writerow(
+            [
+                1,
+                "EHAM",
+                "large_airport",
+                "Schiphol",
+                "Amsterdam",
+                "NL",
+                "EHAM",
+                "AMS",
+                "SHARED",
+                52.3,
+                4.7,
+                -11,
+            ]
+        )
+        writer.writerow(
+            [2, "TEST", "small_airport", "Other", "", "NL", "", "", "SHARED", 51, 4, ""]
+        )
+    with db_sink.connect() as db:
+        db.execute("SET search_path TO pg_temp")
+        for _ in range(2):
+            assert airports.import_csv(db, path) == 2
+        found = airports.lookup(db, ["EHAM", "SHARED", "TEST", "UNKNOWN"])
+        assert set(found) == {"EHAM", "TEST"}
+        assert found["EHAM"]["elevation"] == -11
+        assert found["TEST"]["iata"] is None
+        path.write_text(",".join(airports.FIELDS) + "\n")
+        with pytest.raises(ValueError):
+            airports.import_csv(db, path)
+        assert airports.lookup(db, ["EHAM"])["EHAM"]["iata"] == "AMS"

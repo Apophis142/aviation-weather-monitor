@@ -270,6 +270,7 @@ def test_pirep_live_without_nlp(monkeypatch):
     monkeypatch.setenv("DASHBOARD_MODE", "live")
     monkeypatch.setattr(db_sink, "connect", nullcontext)
     monkeypatch.setattr(db_sink, "read_reports", raw_reports)
+    monkeypatch.setattr(db_sink, "read_latest", lambda *_: [])
     app = AppTest.from_file("../src/dashboard.py", default_timeout=15).run()
     assert not app.exception
     assert any("Турбулентность" in item.value for item in app.markdown)
@@ -311,3 +312,104 @@ def test_periods_cover_midnight():
     app.selectbox[1].select(12).run()
     assert not app.exception
     assert len(json.loads(app.get("plotly_chart")[0].proto.spec)["data"][0]["x"]) == 12
+
+
+def test_live_airports_without_processor(monkeypatch):
+    from contextlib import nullcontext
+
+    from src import airports, db_sink
+    from src.dashboard import live_stations
+
+    latest, _, _ = snapshots()
+    records = latest.iloc[:2].to_dict("records")
+    records[0].update(lat=None, lon=None)
+    directory = {
+        "EHAM": dict(
+            name="Amsterdam Airport Schiphol",
+            city="Haarlemmermeer",
+            country="NL",
+            iata="AMS",
+            elevation=-11,
+            lat=52.31,
+            lon=4.77,
+        )
+    }
+    stations = live_stations(records, directory)
+    assert stations.iloc[0].from_directory
+    assert stations.iloc[1]["name"] == "EGLL"
+    assert stations.iloc[1].lat == records[1]["lat"]
+    monkeypatch.setenv("DASHBOARD_MODE", "live")
+    monkeypatch.setattr(db_sink, "connect", nullcontext)
+    monkeypatch.setattr(db_sink, "read_reports", lambda *_: [])
+    monkeypatch.setattr(db_sink, "read_latest", lambda *_: records)
+    monkeypatch.setattr(airports, "lookup", lambda *_: directory)
+    monkeypatch.setattr(db_sink, "read_stats", lambda *_: [])
+    monkeypatch.setattr(db_sink, "read_alerts", lambda *_: [])
+    app = AppTest.from_file("../src/dashboard.py", default_timeout=15).run()
+    assert not app.exception
+    assert app.subheader[0].value == "Amsterdam Airport Schiphol (EHAM / AMS)"
+    assert any("Нет оценки" in m.value for m in app.markdown)
+    assert not app.get("plotly_chart")
+    assert len([m for m in app.caption if "Нет данных за этот период" in m.value]) == 6
+    app.selectbox[0].select("EGLL").run()
+    assert app.subheader[0].value == "EGLL"
+    app.radio[0].set_value("Все аэропорты").run()
+    for query in ("AMS", "haarlemmermeer", "nl"):
+        app.text_input[0].set_value(query).run()
+        assert app.caption[-1].value == "Показано 1 из 2"
+    app.text_input[0].set_value("").run()
+    app.multiselect[2].select("NL").run()
+    assert app.caption[-1].value == "Показано 1 из 2"
+    assert not app.exception
+
+
+def test_live_processor_results_with_gap(monkeypatch):
+    from contextlib import nullcontext
+    from datetime import timedelta
+
+    from src import airports, db_sink
+
+    latest, stats, alerts = snapshots()
+
+    def partial_stats(db, code, start, end):
+        assert code == "EHAM"
+        rows = stats[stats.airport_id == code].tail(2).to_dict("records")
+        for delta, row in zip((2, 0), rows, strict=True):
+            row["window_start"] = end.replace(minute=0, second=0, microsecond=0) - timedelta(
+                hours=delta
+            )
+        return rows
+
+    monkeypatch.setenv("DASHBOARD_MODE", "live")
+    monkeypatch.setattr(db_sink, "connect", nullcontext)
+    monkeypatch.setattr(db_sink, "read_reports", lambda *_: [])
+    monkeypatch.setattr(db_sink, "read_latest", lambda *_: latest.head(1).to_dict("records"))
+    monkeypatch.setattr(airports, "lookup", lambda *_: {})
+    monkeypatch.setattr(db_sink, "read_stats", partial_stats)
+    monkeypatch.setattr(db_sink, "read_alerts", lambda *_: alerts.to_dict("records"))
+    app = AppTest.from_file("../src/dashboard.py", default_timeout=15).run()
+    assert not app.exception
+    assert len(app.get("plotly_chart")) == 6
+    assert any("Туман" in m.value for m in app.markdown)
+    assert app.subheader[0].value == "EHAM"
+    trace = json.loads(app.get("plotly_chart")[0].proto.spec)["data"][0]
+    assert not trace["connectgaps"]
+    assert len(trace["x"]) == 24
+
+
+def test_table_country_and_municipality():
+    from src.dashboard import search_stations
+
+    latest, _, alerts = snapshots()
+    table = table_rows(latest, alerts)
+    table.loc[table.airport_id == "EHAM", "municipality"] = "Example / Delta"
+    assert set(search_stations(table, "de").airport_id) == {"EDDF", "EDDH"}
+    assert search_stations(table, " DELTA ").airport_id.tolist() == ["EHAM"]
+    assert search_stations(table, "EGLL").country.tolist() == ["GB"]
+    assert search_stations(table, "[").empty
+    app = AppTest.from_file("../src/dashboard.py", default_timeout=15).run()
+    app.radio[0].set_value("Все аэропорты").run()
+    app.multiselect[2].select("DE").select("NL").run()
+    assert app.caption[-1].value == "Показано 3 из 6"
+    app.text_input[0].set_value("EHAM").run()
+    assert app.caption[-1].value == "Показано 1 из 6"

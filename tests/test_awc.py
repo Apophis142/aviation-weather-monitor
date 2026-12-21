@@ -91,3 +91,15 @@ def test_live_client_settings(monkeypatch):
         assert str(client.build_request("GET", FEEDS["metar"]).url) == (
             "https://awc.invalid/snapshots/metars.cache.csv.gz"
         )
+
+
+def test_unquoted_commas_in_final_pirep_text():
+    snapshot = (
+        b"observation_time,latitude,longitude,report_type,raw_text\n"
+        b"2026-12-20T10:00:00Z,40,-90,PIREP,ORD UA /RM LIGHT, THEN MOD, CLEAR\n"
+    )
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=snapshot))
+    with httpx.Client(base_url="https://awc.invalid/", transport=transport) as client:
+        events, _ = fetch(client, "aircraft")
+    assert events[0].raw_text == "ORD UA /RM LIGHT, THEN MOD, CLEAR"
+    assert events[0].remarks == "LIGHT, THEN MOD, CLEAR"

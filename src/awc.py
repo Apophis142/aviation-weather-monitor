@@ -61,6 +61,15 @@ def fetch(client: httpx.Client, feed: str):
         if not row:
             continue
         records += 1
+        # AWC sometimes leaves commas unquoted in the final PIREP remarks.
+        if (
+            feed == "aircraft"
+            and len(row) > len(header)
+            and header[-2:] == ["report_type", "raw_text"]
+            and row[len(header) - 2] == "PIREP"
+        ):
+            start = len(header) - 1
+            row[start:] = [",".join(row[start:])]
         event = normalize(dict(zip(header, row, strict=True)), received)
         if event is not None:
             events.append(event)

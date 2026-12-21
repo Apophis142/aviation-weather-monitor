@@ -1,0 +1,235 @@
+{
+  "files": {
+    "metar.baseline.jsonl": {
+      "count": 67,
+      "description": "Real AWC METAR observations in chronological order.",
+      "kind": "real",
+      "sha256": "22e47609d34ef90ad73cfb0a3f7a991723e55bbf1032c27701b5fc327dc6a642",
+      "unique_event_ids": 67
+    },
+    "metar.duplicates.jsonl": {
+      "count": 79,
+      "description": "Real baseline plus an immediate and a delayed duplicate for each airport.",
+      "duplicate_deliveries": 12,
+      "duplicates": [
+        {
+          "airport_id": "LFPG",
+          "event_id": "metar-b0560d681d3d3f2eb349fa236aab714e873613dcdffdfa61c6c843f040344446",
+          "kind": "immediate",
+          "original_position": 1,
+          "position": 2
+        },
+        {
+          "airport_id": "EDDF",
+          "event_id": "metar-aaa1f5ddff4113a442cd8b748e15f641c5dec8f375e91e088f4b1c230bbae726",
+          "kind": "immediate",
+          "original_position": 2,
+          "position": 4
+        },
+        {
+          "airport_id": "EGLL",
+          "event_id": "metar-edf6dbb6b2741496880dcfcf95f8419f7bdfe6a80e159588eec1bbbdc7d319cb",
+          "kind": "immediate",
+          "original_position": 3,
+          "position": 6
+        },
+        {
+          "airport_id": "EHAM",
+          "event_id": "metar-87a1db32af849769272de358fce45775b8c6b1ac87b5eb3892b82634fb7901e7",
+          "kind": "immediate",
+          "original_position": 4,
+          "position": 8
+        },
+        {
+          "airport_id": "KDEN",
+          "event_id": "metar-dce87f28b5c493ede149553a8a35dc8f7f8c50a690ecb8ae9825d0a88107ce94",
+          "kind": "immediate",
+          "original_position": 8,
+          "position": 13
+        },
+        {
+          "airport_id": "KSFO",
+          "event_id": "metar-bbd76ac00bf57915f7a169b8b7034eb8aa83866173f68cb8b0e5f8f420600d42",
+          "kind": "immediate",
+          "original_position": 10,
+          "position": 16
+        },
+        {
+          "airport_id": "LFPG",
+          "event_id": "metar-bce5a93af8a346c4d279c536db52e1be24481f3ad26a513a819e75abf2cc3aa0",
+          "kind": "after_later_events",
+          "original_position": 33,
+          "position": 74
+        },
+        {
+          "airport_id": "EDDF",
+          "event_id": "metar-22ddbb9315c8be8aaf490d92a10848384f1b0ce207bff8503f61a4cb99aa962c",
+          "kind": "after_later_events",
+          "original_position": 35,
+          "position": 75
+        },
+        {
+          "airport_id": "EHAM",
+          "event_id": "metar-869b413930520812d409a9a3c235f0d5ccb6a42772ab2ad91ecc6cf80944d5e6",
+          "kind": "after_later_events",
+          "original_position": 37,
+          "position": 76
+        },
+        {
+          "airport_id": "KDEN",
+          "event_id": "metar-54159f69c37d5aac7b1c1d14551dfbf13927db0f5536e92aabb178b0c8c5e872",
+          "kind": "after_later_events",
+          "original_position": 30,
+          "position": 77
+        },
+        {
+          "airport_id": "EGLL",
+          "event_id": "metar-93a4e63a1536395431dcd7dbb865656dbd9053aadedd390801dec2f620823d08",
+          "kind": "after_later_events",
+          "original_position": 36,
+          "position": 78
+        },
+        {
+          "airport_id": "KSFO",
+          "event_id": "metar-d77f815d3a6a11d1003fa93b3962cd596bc96af0f794d594b186d12b5f6e92e7",
+          "kind": "after_later_events",
+          "original_position": 44,
+          "position": 79
+        }
+      ],
+      "kind": "real-with-deliberate-duplicates",
+      "sha256": "a3435d80026613c9d57e3eba2188ecc60f494a8bfc05194cf8e8231f3020fd7f",
+      "unique_event_ids": 67
+    },
+    "metar.late.jsonl": {
+      "count": 18,
+      "description": "For each airport: open an early window, send a closing later observation, then deliver another observation from the closed early window.",
+      "kind": "real-reordered-for-late-arrival",
+      "late_arrivals": [
+        {
+          "airport_id": "LFPG",
+          "closed_by_event_id": "metar-9a0994b6ca6bbeac35e55c069a040a34f529977f2b42819d5b976d9d496cea3d",
+          "closed_by_event_time": "2026-12-21T16:30:00Z",
+          "closed_window_start": "2026-12-21T11:00:00Z",
+          "event_id": "metar-79588f5020919306e1da613b7a9b919e249c734aa30e3fe9e95a2615be463e73",
+          "event_time": "2026-12-21T11:30:00Z",
+          "position": 13
+        },
+        {
+          "airport_id": "EDDF",
+          "closed_by_event_id": "metar-12c94b47b8c60af4017966f2261531515682ba828293340f1cc17cf5d06e821e",
+          "closed_by_event_time": "2026-12-21T16:50:00Z",
+          "closed_window_start": "2026-12-21T11:00:00Z",
+          "event_id": "metar-21b5ff78f41091690125ad120d404ebb6741602fe7b03200304c1db1f569b339",
+          "event_time": "2026-12-21T11:50:00Z",
+          "position": 14
+        },
+        {
+          "airport_id": "EHAM",
+          "closed_by_event_id": "metar-3eab77ed5e871b634cc724c93b74a5cafd95afac763a3e5ca25d95add75edbff",
+          "closed_by_event_time": "2026-12-21T16:55:00Z",
+          "closed_window_start": "2026-12-21T11:00:00Z",
+          "event_id": "metar-1465da304e0f001814a86d8b1b38cb82127497e0719791a41899de0621e94b25",
+          "event_time": "2026-12-21T11:55:00Z",
+          "position": 15
+        },
+        {
+          "airport_id": "KDEN",
+          "closed_by_event_id": "metar-46b02d391399a102030e5a0fb426f89794b4b31cc5a9d47a19ef66370a595ffc",
+          "closed_by_event_time": "2026-12-21T16:53:00Z",
+          "closed_window_start": "2026-12-21T13:00:00Z",
+          "event_id": "metar-54159f69c37d5aac7b1c1d14551dfbf13927db0f5536e92aabb178b0c8c5e872",
+          "event_time": "2026-12-21T13:53:00Z",
+          "position": 16
+        },
+        {
+          "airport_id": "EGLL",
+          "closed_by_event_id": "metar-bebf813307a7d153ea9da7706f9f5e1320f96afe879a9270a2793fac800deb6a",
+          "closed_by_event_time": "2026-12-21T16:50:00Z",
+          "closed_window_start": "2026-12-21T11:00:00Z",
+          "event_id": "metar-a981f909df68d1a897f06c801f1aaf346ba432031bb36eb7b6753f6f1f22b81e",
+          "event_time": "2026-12-21T11:50:00Z",
+          "position": 17
+        },
+        {
+          "airport_id": "KSFO",
+          "closed_by_event_id": "metar-8e8e3f4b13bb8f3d6960c504417d4e7c0c0197f5c59a27756d939aa6f549aab7",
+          "closed_by_event_time": "2026-12-21T16:56:00Z",
+          "closed_window_start": "2026-12-21T13:00:00Z",
+          "event_id": "metar-77b4641dac3e48b50f56f36f63e3a8a11d298633f70d19bf6613b393b459b18b",
+          "event_time": "2026-12-21T13:56:00Z",
+          "position": 18
+        }
+      ],
+      "per_airport_order": {
+        "EDDF": [
+          "metar-aaa1f5ddff4113a442cd8b748e15f641c5dec8f375e91e088f4b1c230bbae726",
+          "metar-12c94b47b8c60af4017966f2261531515682ba828293340f1cc17cf5d06e821e",
+          "metar-21b5ff78f41091690125ad120d404ebb6741602fe7b03200304c1db1f569b339"
+        ],
+        "EGLL": [
+          "metar-edf6dbb6b2741496880dcfcf95f8419f7bdfe6a80e159588eec1bbbdc7d319cb",
+          "metar-bebf813307a7d153ea9da7706f9f5e1320f96afe879a9270a2793fac800deb6a",
+          "metar-a981f909df68d1a897f06c801f1aaf346ba432031bb36eb7b6753f6f1f22b81e"
+        ],
+        "EHAM": [
+          "metar-87a1db32af849769272de358fce45775b8c6b1ac87b5eb3892b82634fb7901e7",
+          "metar-3eab77ed5e871b634cc724c93b74a5cafd95afac763a3e5ca25d95add75edbff",
+          "metar-1465da304e0f001814a86d8b1b38cb82127497e0719791a41899de0621e94b25"
+        ],
+        "KDEN": [
+          "metar-10d0c89bb476f8a38087e98ca52a0ee707ebe24c16c393eaf8585569045050d3",
+          "metar-46b02d391399a102030e5a0fb426f89794b4b31cc5a9d47a19ef66370a595ffc",
+          "metar-54159f69c37d5aac7b1c1d14551dfbf13927db0f5536e92aabb178b0c8c5e872"
+        ],
+        "KSFO": [
+          "metar-fe41401c102a9c403f5d2cfd4cd8451fb946db037f26012b2fc614d5c858ee85",
+          "metar-8e8e3f4b13bb8f3d6960c504417d4e7c0c0197f5c59a27756d939aa6f549aab7",
+          "metar-77b4641dac3e48b50f56f36f63e3a8a11d298633f70d19bf6613b393b459b18b"
+        ],
+        "LFPG": [
+          "metar-b0560d681d3d3f2eb349fa236aab714e873613dcdffdfa61c6c843f040344446",
+          "metar-9a0994b6ca6bbeac35e55c069a040a34f529977f2b42819d5b976d9d496cea3d",
+          "metar-79588f5020919306e1da613b7a9b919e249c734aa30e3fe9e95a2615be463e73"
+        ]
+      },
+      "sha256": "e66f2a242d754292a38600b6f530ee07f220a0310a9fbe686d09b626963e8422",
+      "unique_event_ids": 18
+    },
+    "metar.synthetic-10x.jsonl": {
+      "count": 670,
+      "description": "Labeled synthetic expansion of real observations with unique event IDs and adjusted METAR day groups for higher-rate replay.",
+      "id_prefix": "synthetic-",
+      "kind": "synthetic-expansion",
+      "multiplier": 10,
+      "sha256": "aa7ca9666d1823b228dd369af9137dacef8c957a6131c4dde951a407b9eb37ec",
+      "synthetic": true,
+      "unique_event_ids": 670
+    }
+  },
+  "preparation": {
+    "normalizer": "src.normalize.normalize",
+    "ordering": "Sorted by (event_time, airport_id, event_id); replay overwrites ingested_at.",
+    "placeholder_ingested_at": "2026-12-21T17:00:00Z",
+    "script": "scripts/prepare_replay_data.py"
+  },
+  "schema_version": 1,
+  "source": {
+    "normalizer_csv_file": "source/awc-metar-20261221T1658Z.csv",
+    "normalizer_csv_sha256": "c05318864da715d16922677bd58e7654e37926366272a29ba1fddf1e65ac9029",
+    "provider": "NOAA Aviation Weather Center (AWC)",
+    "raw_json_file": "source/awc-metar-20261221T1658Z.json",
+    "raw_json_sha256": "0423d9e25278db66a74fb2903556a9c103a3ca86c6aa82d589419608e96bb9e6",
+    "record_count": 67,
+    "retrieved_at_utc": "2026-12-21T16:58:44Z",
+    "stations": [
+      "LFPG",
+      "EDDF",
+      "EHAM",
+      "KDEN",
+      "EGLL",
+      "KSFO"
+    ],
+    "url": "https://aviationweather.gov/api/data/metar?ids=LFPG%2CEDDF%2CEHAM%2CKDEN%2CEGLL%2CKSFO&format=json&hours=6"
+  }
+}

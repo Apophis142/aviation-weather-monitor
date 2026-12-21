@@ -104,3 +104,8 @@ load-airports:  ## Заменить справочник в PostgreSQL данн�
 
 check-stream:  ## Снимки → Kafka → БД на изолированном стенде с остановленным sink
 	$(RUN) python -m scripts.check_stream --cycles 1
+
+.PHONY: measure-replay
+measure-replay:  ## Сравнить 1 и 3 реплики на отдельном TEST_METAR_KAFKA
+	@: "$${TEST_METAR_KAFKA:?Укажите тестовый брокер, см. docs/replay.md}"
+	$(RUN) python -m scripts.measure_replay --broker "$$TEST_METAR_KAFKA" $(REPLAY_ARGS)

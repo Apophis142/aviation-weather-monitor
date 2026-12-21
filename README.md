@@ -38,6 +38,8 @@ Python, Apache Kafka, Quix Streams, PostgreSQL, Streamlit, Ollama, Docker Compos
 
 Изменить число реплик можно через `make scale-processor REPLICAS=3`. Для диагностики доступны `make processor-assignment`, `make topics`, `make lag` и [инструкция по проверке обработчика](docs/processor.md#изолированная-проверка).
 
+Автономная подготовка METAR и публикация локального JSONL в Kafka с заданной скоростью без обращения к AWC описаны в [инструкции по replay](docs/replay.md).
+
 ## Статус
 
 Проект находится на стадии разработки. Система предназначена для учебной аналитики, а не для принятия решений о безопасности полётов.

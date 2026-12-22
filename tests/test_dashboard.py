@@ -335,7 +335,7 @@ def test_live_airports_without_processor(monkeypatch):
         )
     }
     stations = live_stations(records, directory)
-    assert stations.iloc[0].from_directory
+    assert (stations.iloc[0].lat, stations.iloc[0].lon) == (52.31, 4.77)
     assert stations.iloc[1]["name"] == "EGLL"
     assert stations.iloc[1].lat == records[1]["lat"]
     monkeypatch.setenv("DASHBOARD_MODE", "live")
@@ -348,6 +348,7 @@ def test_live_airports_without_processor(monkeypatch):
     app = AppTest.from_file("../src/dashboard.py", default_timeout=15).run()
     assert not app.exception
     assert app.subheader[0].value == "Amsterdam Airport Schiphol (EHAM / AMS)"
+    assert all("OurAirports" not in item.value for item in app.caption)
     assert any("Нет оценки" in m.value for m in app.markdown)
     assert not app.get("plotly_chart")
     assert len([m for m in app.caption if "Нет данных за этот период" in m.value]) == 6

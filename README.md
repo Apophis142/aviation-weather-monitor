@@ -25,17 +25,24 @@ Python, Apache Kafka, Quix Streams, PostgreSQL, Streamlit, Ollama, Docker Compos
 
 ## Быстрый запуск
 
-Нужны Docker с Compose v2, Make и браузер. Из корня клона запустите
-все сервисы и непрерывный опрос AWC одной командой:
+Нужны Docker с Compose v2 и браузер. Из корня проекта запустите стенд
+с локальными данными Replay:
 
 ```bash
-make start
+docker compose up
 ```
 
-Откройте [Streamlit](http://localhost:8501) для наблюдений, часовых графиков
+Откройте [Streamlit](http://localhost:8502) для наблюдений, часовых графиков
 и предупреждений, а [Kafka UI](http://localhost:8787) — для топиков,
 групп потребителей и lag. Первый запуск собирает образы и ждёт Kafka
-и PostgreSQL. В Live после обработки первого снимка появятся станции
+и PostgreSQL. Для смены порта Streamlit задайте `DASHBOARD_PORT`.
+После изменения кода пересоберите образы командой `docker compose up --build`.
+
+### Live
+
+Для непрерывного опроса AWC остановите Replay сочетанием Ctrl+C
+и выполните `make start SOURCE=awc` (требуется Make).
+В Live после обработки первого снимка появятся станции
 и отметка «ПО ДАННЫМ POSTGRESQL». Для диагностики используйте `make ps`,
 `make logs SERVICE=producer` и `make lag`. При прямом доступе к AWC
 `.env` не нужен. В сети с прокси можно задать `AWC_PROXY_URL`.

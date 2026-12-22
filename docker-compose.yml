@@ -122,7 +122,6 @@ services:
         condition: service_completed_successfully
 
   replay:
-    profiles: [showcase]
     build: .
     command: ["python", "-m", "scripts.showcase_replay"]
     init: true
@@ -144,7 +143,6 @@ services:
         condition: service_completed_successfully
 
   db-sink:
-    profiles: [showcase]
     build: .
     command: ["python", "-m", "src.db_sink"]
     init: true
@@ -156,7 +154,6 @@ services:
         condition: service_healthy
 
   dashboard:
-    profiles: [showcase]
     build: .
     command: ["python", "-m", "streamlit", "run", "src/dashboard.py"]
     init: true
@@ -167,7 +164,7 @@ services:
       STREAMLIT_SERVER_HEADLESS: "true"
       STREAMLIT_BROWSER_GATHER_USAGE_STATS: "false"
     ports:
-      - "127.0.0.1:${DASHBOARD_PORT:-8501}:8501"
+      - "127.0.0.1:${DASHBOARD_PORT:-8502}:8501"
     depends_on:
       - db-sink
 

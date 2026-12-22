@@ -147,6 +147,24 @@ def test_metar_postgres():
         assert db.execute("SELECT count(*) FROM metar_raw").fetchone()[0] == 3
         assert [row["event_id"] for row in db_sink.read_latest(db, NOW, end)] == ["b"]
 
+        # A newer ingestion wins even when the previous source has a later observation.
+        for minutes, event_id, code in (
+            (2, "showcase-first-TEST-1", "TEST"),
+            (3, "showcase-second-EHAM-2", "EHAM"),
+            (4, "metar-live", "LIVE"),
+        ):
+            sample_fields = dict(
+                fields,
+                event_id=event_id,
+                airport_id=code,
+                event_time=NOW + timedelta(minutes=10 - minutes),
+                ingested_at=NOW + timedelta(minutes=minutes),
+            )
+            db_sink.store(db, db_sink.Metar.model_validate(sample_fields))
+            selected = db_sink.read_latest(db, NOW, end)
+            expected = {"b", "metar-live"} if minutes == 4 else {event_id}
+            assert {row["event_id"] for row in selected} == expected
+
         for rule, value, threshold, unit, code in [
             ("wind_gust", 35, 35, "kt", None),
             ("fog", None, None, None, "FG"),

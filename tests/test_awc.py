@@ -96,3 +96,29 @@ def test_unquoted_commas_in_final_pirep_text():
         events, _ = fetch(client, "aircraft")
     assert events[0].raw_text == "ORD UA /RM LIGHT, THEN MOD, CLEAR"
     assert events[0].remarks == "LIGHT, THEN MOD, CLEAR"
+
+
+def test_aircraft_bad_rows_do_not_block_valid_pireps(caplog):
+    snapshot = (
+        b"observation_time,latitude,longitude,report_type,raw_text\n"
+        b"2026-12-20T10:00:00Z,40,-90,AIREP,ARP, EXTRA\n"
+        b"2026-12-20T10:00:00Z,40,-90,Urgent PIREP,UUA, EXTRA\n"
+        b"2026-12-20T10:00:00Z,40,-90,PIREP,ORD UA /RM LGT, THEN MOD\n"
+        b"missing,columns\n"
+        b"bad-date,40,-90,PIREP,UA\n"
+        b"2026-12-20T10:01:00Z,40,-90,PIREP,ORD UA /RM LLWS\n"
+    )
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=snapshot))
+    with httpx.Client(base_url="https://awc.invalid/", transport=transport) as client:
+        events, stats = fetch(client, "aircraft")
+    assert [event.remarks for event in events] == ["LGT, THEN MOD", "LLWS"]
+    assert stats["rejected"] == 2
+    assert "rejected 2 malformed rows" in caplog.text
+
+
+def test_aircraft_all_malformed_is_not_an_empty_success():
+    snapshot = CSV.splitlines(keepends=True)[0] + b"bad,row\n"
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=snapshot))
+    with httpx.Client(base_url="https://awc.invalid/", transport=transport) as client:
+        with pytest.raises(ValueError, match="no valid PIREP"):
+            fetch(client, "aircraft")

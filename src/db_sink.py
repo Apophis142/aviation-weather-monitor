@@ -157,11 +157,22 @@ def read_reports(db, start, end):
 
 
 def read_latest(db, start, end):
+    # A showcase run has its own ID prefix. Select the most recently ingested
+    # source before choosing each station's latest observation by event time.
     rows = db.execute(
-        """SELECT DISTINCT ON (airport_id) payload FROM metar_raw
+        """WITH latest_source AS (
+               SELECT CASE WHEN starts_with(event_id, 'showcase-')
+                           THEN split_part(event_id, '-', 2) END AS run_id
+               FROM metar_raw
+               WHERE event_time >= %s AND event_time < %s
+               ORDER BY ingested_at DESC, event_id DESC LIMIT 1
+           )
+           SELECT DISTINCT ON (airport_id) payload FROM metar_raw CROSS JOIN latest_source
            WHERE event_time >= %s AND event_time < %s
+             AND CASE WHEN run_id IS NULL THEN NOT starts_with(event_id, 'showcase-')
+                      ELSE starts_with(event_id, 'showcase-' || run_id || '-') END
            ORDER BY airport_id, event_time DESC, ingested_at DESC, event_id DESC""",
-        (start, end),
+        (start, end, start, end),
     )
     return [Metar.model_validate(payload).model_dump() for (payload,) in rows]
 

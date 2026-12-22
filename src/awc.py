@@ -3,6 +3,7 @@
 import csv
 import gzip
 import io
+import logging
 import os
 from datetime import UTC, datetime
 
@@ -55,22 +56,40 @@ def fetch(client: httpx.Client, feed: str):
     records = 0
     events = []
     header = unique_header(header)
+    rejected = 0
+    if feed == "aircraft":
+        report_index = header.index("report_type")
+        text_index = header.index("raw_text")
     for row in reader:
         if not row:
             continue
         records += 1
-        # AWC sometimes leaves commas unquoted in the final PIREP remarks.
-        if (
-            feed == "aircraft"
-            and len(row) > len(header)
-            and header[-2:] == ["report_type", "raw_text"]
-            and row[len(header) - 2] == "PIREP"
-        ):
-            start = len(header) - 1
-            row[start:] = [",".join(row[start:])]
-        event = normalize(dict(zip(header, row, strict=True)), received)
+        if feed == "aircraft":
+            # Other aircraft reports can also contain unquoted commas.
+            # Only repair free text at a known boundary, never shift measurements.
+            if len(row) > len(header) and text_index == len(header) - 1:
+                row[text_index:] = [",".join(row[text_index:])]
+            if len(row) != len(header):
+                rejected += 1
+                continue
+            if row[report_index].strip() != "PIREP":
+                continue
+            row[report_index] = "PIREP"
+        try:
+            event = normalize(dict(zip(header, row, strict=True)), received)
+        except (ValueError, OverflowError):
+            if feed != "aircraft":
+                raise
+            rejected += 1
+            continue
         if event is not None:
             events.append(event)
+    if rejected:
+        logging.getLogger(__name__).warning(
+            "aircraft: rejected %d malformed rows out of %d", rejected, records
+        )
+        if not events:
+            raise ValueError("aircraft: malformed rows and no valid PIREP")
     if not records:
         raise ValueError(f"{feed}: empty snapshot")
     return events, {
@@ -79,6 +98,7 @@ def fetch(client: httpx.Client, feed: str):
         "content_encoding": response.headers.get("content-encoding"),
         "file": "gzip" if compressed else "csv",
         "rows": records,
+        "rejected": rejected,
         "events": len(events),
     }
 

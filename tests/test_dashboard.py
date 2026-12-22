@@ -303,7 +303,10 @@ def test_live_airports_without_processor(monkeypatch):
     from src.dashboard import live_stations
 
     latest, _, _ = snapshots()
-    records = latest.iloc[:2].to_dict("records")
+    records = latest.iloc[:2].drop(columns=["country", "municipality"]).to_dict("records")
+    for record in records:
+        record.update(ingested_at=record["event_time"], raw_text=record["airport_id"])
+    records[1].update(wind_speed_kt=10, wind_gust_kt=None, wx_string=None)
     records[0].update(lat=None, lon=None)
     directory = {
         "EHAM": dict(
@@ -331,11 +334,12 @@ def test_live_airports_without_processor(monkeypatch):
     assert not app.exception
     assert app.subheader[0].value == "Amsterdam Airport Schiphol (EHAM / AMS)"
     assert all("OurAirports" not in item.value for item in app.caption)
-    assert any("Нет оценки" in m.value for m in app.markdown)
+    assert any("Туман" in m.value for m in app.markdown)
     assert not app.get("plotly_chart")
     assert len([m for m in app.caption if "Нет данных за этот период" in m.value]) == 6
     app.selectbox[0].select("EGLL").run()
     assert app.subheader[0].value == "EGLL"
+    assert any("Без предупреждений" in m.value for m in app.markdown)
     app.radio[0].set_value("Все аэропорты").run()
     for query in ("AMS", "haarlemmermeer", "nl"):
         app.text_input[0].set_value(query).run()
@@ -396,3 +400,32 @@ def test_table_country_and_municipality():
     assert app.caption[-1].value == "Показано 3 из 6"
     app.text_input[0].set_value("EHAM").run()
     assert app.caption[-1].value == "Показано 1 из 6"
+
+
+def test_live_and_showcase_reports_are_separate():
+    from src.dashboard import current_reports
+
+    rows = [
+        {"event_id": name}
+        for name in ("showcase-a-pirep", "showcase-b-pirep", "pirep-real", "demo-p1")
+    ]
+    assert current_reports(rows, "metar-real") == [rows[2]]
+    assert current_reports(rows, "showcase-b-EHAM-1234") == [rows[1]]
+
+
+def test_status_distinguishes_incomplete_and_warning():
+    from src.dashboard import status
+
+    latest, _, _ = snapshots()
+    station = latest[latest.airport_id == "EBBR"].iloc[0]
+    assert status(station, set()) == "Неполные данные"
+    assert status(station, {station.event_id}) == "Есть предупреждение"
+
+
+def test_pilot_counts_by_radius():
+    from src.dashboard import pilot_counts
+
+    stations = [dict(lat=-0.1, lon=179.9), dict(lat=None, lon=0)]
+    reports = [dict(lat=0.1, lon=-179.9), dict(lat=None, lon=179), dict(lat=3, lon=179.9)]
+    assert list(pilot_counts(stations, reports, 50)) == [1, None]
+    assert list(pilot_counts(stations, reports, 5)) == [0, None]

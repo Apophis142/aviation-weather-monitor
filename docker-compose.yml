@@ -10,6 +10,16 @@ x-app-env: &app-env
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aviation_dev}
   OLLAMA_HOST: http://ollama:11434
 
+x-streamlit: &streamlit
+  build: .
+  command: ["python", "-m", "streamlit", "run", "src/dashboard.py"]
+  init: true
+
+x-streamlit-env: &streamlit-env
+  STREAMLIT_SERVER_ADDRESS: 0.0.0.0
+  STREAMLIT_SERVER_HEADLESS: "true"
+  STREAMLIT_BROWSER_GATHER_USAGE_STATS: "false"
+
 services:
   kafka:
     image: apache/kafka:4.2.2
@@ -103,7 +113,6 @@ services:
       retries: 12
 
   producer:
-    profiles: [showcase]
     build: .
     command: ["python", "-m", "src.producer"]
     init: true
@@ -122,6 +131,7 @@ services:
         condition: service_completed_successfully
 
   replay:
+    profiles: [replay]
     build: .
     command: ["python", "-m", "scripts.showcase_replay"]
     init: true
@@ -138,9 +148,18 @@ services:
         read_only: true
         bind:
           create_host_path: false
+    # Explicit "up replay" starts the pipeline without the live producer.
     depends_on:
       kafka-init:
         condition: service_completed_successfully
+      kafka-ui:
+        condition: service_started
+      processor:
+        condition: service_started
+      nlp-worker:
+        condition: service_started
+      dashboard:
+        condition: service_started
 
   nlp-worker:
     build: .
@@ -164,19 +183,23 @@ services:
         condition: service_healthy
 
   dashboard:
-    build: .
-    command: ["python", "-m", "streamlit", "run", "src/dashboard.py"]
-    init: true
+    <<: *streamlit
     environment:
-      <<: *app-env
+      <<: [*app-env, *streamlit-env]
       DASHBOARD_MODE: live
-      STREAMLIT_SERVER_ADDRESS: 0.0.0.0
-      STREAMLIT_SERVER_HEADLESS: "true"
-      STREAMLIT_BROWSER_GATHER_USAGE_STATS: "false"
     ports:
       - "127.0.0.1:${DASHBOARD_PORT:-8502}:8501"
     depends_on:
       - db-sink
+
+  demo:
+    <<: *streamlit
+    profiles: [demo]
+    environment:
+      <<: *streamlit-env
+      DASHBOARD_MODE: demo
+    ports:
+      - "127.0.0.1:${DEMO_PORT:-8501}:8501"
 
   smoke:
     profiles: [test]

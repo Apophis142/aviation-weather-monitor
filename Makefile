@@ -5,6 +5,7 @@
 	run-sink run-ui demo load-airports check-stream start stop scale fail restore
 
 COMPOSE ?= docker compose
+STAND = $(COMPOSE) --profile replay --profile demo
 RUN := uv run --locked
 REPLICAS ?= 1
 SOURCE ?= awc
@@ -44,7 +45,7 @@ test-processor-scale:  ## Проверить переход 1 → 3 → 1 в о�
 	TEST_METAR_COMPOSE="$(COMPOSE)" $(RUN) python -m pytest -q -s tests/test_processor_kafka.py -k compose_scaling
 
 config:  ## Проверить конфигурацию Docker Compose
-	$(COMPOSE) --profile showcase config --quiet
+	$(STAND) config --quiet
 
 start:  ## Запустить весь стенд (SOURCE=awc или file, REPLICAS=1)
 	@case "$$SOURCE" in \
@@ -56,9 +57,9 @@ start:  ## Запустить весь стенд (SOURCE=awc или file, REPLI
 		test -f "$$FILE" && test -r "$$FILE" || { echo 'FILE должен быть читаемым файлом JSONL' >&2; exit 2; }; \
 		export REPLAY_FILE="$$FILE" REPLAY_INPUT=/input/events.jsonl; \
 	fi; \
-	$(COMPOSE) --profile showcase stop "$$other_service" && \
-	PROCESSOR_TOPIC_PREFIX= $(COMPOSE) --profile showcase up -d --build --scale "processor=$$REPLICAS" kafka-ui postgres processor nlp-worker dashboard && \
-	$(COMPOSE) --profile showcase up -d --build --no-deps "$$source_service"
+	$(STAND) stop "$$other_service" && \
+	PROCESSOR_TOPIC_PREFIX= $(STAND) up -d --build --scale "processor=$$REPLICAS" kafka-ui postgres processor nlp-worker dashboard && \
+	$(STAND) up -d --build --no-deps "$$source_service"
 
 up:  ## Запустить Kafka, инициализацию топиков, Kafka UI и PostgreSQL
 	$(COMPOSE) up -d kafka kafka-init kafka-ui postgres
@@ -67,16 +68,16 @@ up-kafka:  ## Запустить Kafka, инициализацию топико�
 	$(COMPOSE) up -d kafka kafka-init kafka-ui
 
 down:  ## Остановить стенд с сохранением томов
-	$(COMPOSE) --profile showcase down
+	$(STAND) down
 
 stop:  ## Остановить контейнеры и сохранить их состояние для следующего запуска
-	$(COMPOSE) --profile showcase stop
+	$(STAND) stop
 
 ps:  ## Показать состояние контейнеров, включая kafka-init
-	$(COMPOSE) --profile showcase ps -a
+	$(STAND) ps -a
 
 logs:  ## Следить за логами стенда (например, make logs SERVICE=kafka)
-	$(COMPOSE) --profile showcase logs -f $(SERVICE)
+	$(STAND) logs -f $(SERVICE)
 
 smoke:  ## Проверить запись и чтение в Kafka и PostgreSQL
 	$(COMPOSE) --profile test run --rm --build smoke

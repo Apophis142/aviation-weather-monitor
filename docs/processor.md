@@ -60,8 +60,8 @@ KAFKA_BOOTSTRAP_SERVERS=localhost:9092 uv run --locked python -m src.processor
 
 ## Отдельный стенд для Live-прогона
 
-Запишите SHA сборки через `git rev-parse HEAD`. Для командной приёмки сверьте
-его с согласованной ревизией. Используйте новое имя Compose-проекта, свободные
+Выполните [общую подготовку](../README.md#запуск-из-чистой-копии).
+Для Live нужны браузер и HTTPS-доступ до публичных снимков AWC. Используйте новое имя Compose-проекта, свободные
 локальные порты и отдельные пути для RocksDB процессора и SQLite producer.
 Для штатного DB sink оставьте `PROCESSOR_TOPIC_PREFIX` пустым. Настройки
 подключения должны совпадать во всех терминалах стенда.
@@ -71,19 +71,29 @@ export COMPOSE_PROJECT_NAME=awm-live-check KAFKA_HOST_PORT=39162 POSTGRES_PORT=3
 export KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:39162 POSTGRES_HOST=127.0.0.1
 export PROCESSOR_STATE_DIR="$PWD/data/local/$COMPOSE_PROJECT_NAME/processor"
 export PRODUCER_STATE_PATH="$PWD/data/local/$COMPOSE_PROJECT_NAME/producer.sqlite3"
+export POSTGRES_DB=aviation POSTGRES_USER=aviation POSTGRES_PASSWORD=aviation_dev
 export PROCESSOR_GROUP=metar-processor-v1 PROCESSOR_TOPIC_PREFIX=
 export STREAMLIT_SERVER_ADDRESS=127.0.0.1 STREAMLIT_SERVER_PORT=18562
 make config
 docker compose up -d kafka kafka-init postgres
+docker compose wait kafka-init
 make ps
 ```
 
-Подключение PostgreSQL задайте как в [.env.example](../.env.example) с учётом
-выбранного порта. После успешного завершения `kafka-init` запустите
-`make run-processor`, `make run-sink` и `make run-ui` в отдельных
-терминалах. Через `make processor-assignment` проверьте назначение всех
-шести партиций `metar.raw`. Откройте Live UI до запуска producer, чтобы
-увидеть изменение в том же сеансе браузера.
+В `make ps` дождитесь `healthy` у Kafka и PostgreSQL и `Exited (0)`
+у `kafka-init`. В трёх терминалах с теми же переменными запустите по
+одной команде.
+
+```bash
+make run-processor
+make run-sink
+make run-ui
+```
+
+Через `make processor-assignment` проверьте назначение всех шести
+партиций `metar.raw`. Откройте [Streamlit](http://127.0.0.1:18562/)
+и дождитесь подписи «ПО ДАННЫМ POSTGRESQL» и счётчика `METAR: 0`
+на новом стенде. Это начальное состояние перед подачей.
 
 Для AWC установите `AWC_BASE_URL=https://aviationweather.gov/data/cache/`.
 При прямом доступе оставьте `AWC_PROXY_URL` пустым. Если сеть требует
@@ -96,14 +106,48 @@ make ps
 снимков. Оба источника документированы в
 [AWC Data API](https://aviationweather.gov/data/api/#cache).
 
-Сверьте сырые события по `event_id`, статистику по паре
-`(airport_id, window_start)`, предупреждения по `(event_id, rule)`.
-Читайте выходы processor с `read_committed`. В Live UI учитывайте,
-что метки METAR относятся к последнему наблюдению аэропорта. Если у него
-нет срабатываний, используйте для проверки алертов [сценарий 6.1](../results/stream-6.1/README.md).
-Для PIREP сверяйте видимые структурированные слои с `pirep_raw`.
-После проверки остановите процессы с хоста и выполните
-`docker compose stop -t 30 kafka postgres` с тем же именем проекта.
+В журнале producer у обоих источников должны появиться ненулевые счётчики
+доставки для свежего стенда. После одиночной подачи дождитесь, пока оба
+потребителя обработают очередь. Запускайте `make lag` повторно до появления
+нулевого `LAG` на непустых партициях `metar.raw` у групп processor
+и `db-sink-pirep-raw-v1`, а также `pirep.raw` у DB sink. Затем
+дождитесь нужного часового окна в `metar_stats`. При непрерывном опросе
+сверяйте уже сохранившиеся ID. Для сверки с интерфейсом запросите данные
+напрямую в PostgreSQL.
+
+```bash
+docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" <<'SQL'
+SELECT airport_id, event_id, event_time, payload->>'temperature_c' AS temp_c
+FROM metar_raw ORDER BY event_time DESC, event_id LIMIT 5;
+SELECT airport_id, window_start, payload->>'avg_temperature_c' AS avg_temp_c,
+       payload->>'is_final' AS is_final
+FROM metar_stats ORDER BY window_start DESC, airport_id LIMIT 5;
+SELECT event_id, event_time, payload->'turbulence' AS turbulence,
+       payload->'icing' AS icing, payload->>'altitude_ft_msl' AS altitude_ft_msl
+FROM pirep_raw ORDER BY event_time DESC, event_id LIMIT 10;
+SQL
+```
+
+После обновления страницы счётчик METAR увеличится. Выберите аэропорт из
+результата SQL и сравните время и температуру последнего наблюдения. Для
+сравнения часовой точки запросите `metar_stats` по выбранному `airport_id`
+и сравните начало часа UTC и значение температуры на графике. В сводке
+PIREP сравните время, высоту и метку структурированной турбулентности или
+обледенения с исходной строкой. Откройте период, в который попадает отчёт.
+Лента показывает PIREP с распознанными предупреждениями из структурированных
+слоёв, а таблица хранит все исходные PIREP. Алерты METAR присоединяются
+к последнему наблюдению аэропорта по `event_id`.
+
+Для дополнительной сверки Kafka с БД используйте `event_id` для сырых
+событий, `(airport_id, window_start)` для статистики и `(event_id, rule)`
+для предупреждений. Выходы Kafka читайте с `read_committed`.
+Если AWC недоступен или в снимке нет подходящего предупреждения, выполните
+[контрольный Replay](replay.md#короткий-replay-с-live-ui) в другом проекте.
+Он проверяет путь от Kafka до интерфейса на зафиксированных входах.
+
+Для остановки завершите producer, processor, DB sink и UI через Ctrl+C
+в их терминалах, затем выполните `docker compose stop -t 30 kafka postgres`
+с тем же `COMPOSE_PROJECT_NAME`. Тома сохраняются.
 
 ## Обработка
 

@@ -30,3 +30,6 @@ __pycache__/
 
 .devcontainer
 /data/local/
+
+# Local reports and experiment artifacts
+/results/

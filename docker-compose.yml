@@ -62,7 +62,7 @@ services:
   kafka-ui:
     image: provectuslabs/kafka-ui:v0.7.2
     ports:
-      - "127.0.0.1:8787:8080"
+      - "127.0.0.1:${KAFKA_UI_PORT:-8787}:8080"
     environment:
       KAFKA_CLUSTERS_0_NAME: Aviation Weather Monitor
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9094
@@ -102,6 +102,75 @@ services:
       timeout: 5s
       retries: 12
 
+  producer:
+    profiles: [showcase]
+    build: .
+    command: ["python", "-m", "src.producer"]
+    init: true
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9094
+      AWC_BASE_URL: ${AWC_BASE_URL:-https://aviationweather.gov/data/cache/}
+      AWC_PROXY_URL: ${AWC_PROXY_URL:-}
+      AWC_TIMEOUT_SECONDS: ${AWC_TIMEOUT_SECONDS:-30}
+      PRODUCER_INTERVAL_SECONDS: ${PRODUCER_INTERVAL_SECONDS:-60}
+      KAFKA_MESSAGE_TIMEOUT_MS: ${KAFKA_MESSAGE_TIMEOUT_MS:-30000}
+      PRODUCER_STATE_PATH: /var/lib/awc/producer.sqlite3
+    volumes:
+      - producer-data:/var/lib/awc
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+
+  replay:
+    profiles: [showcase]
+    build: .
+    command: ["python", "-m", "scripts.showcase_replay"]
+    init: true
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9094
+      REPLAY_INPUT: ${REPLAY_INPUT:-}
+      REPLAY_TYPE: ${TYPE:-metar.raw}
+      REPLAY_RATE: ${RATE:-20}
+      REPLAY_DEMO: ${DEMO:-short}
+    volumes:
+      - type: bind
+        source: ${REPLAY_FILE:-./data/samples/metar.raw.jsonl}
+        target: /input/events.jsonl
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+
+  db-sink:
+    profiles: [showcase]
+    build: .
+    command: ["python", "-m", "src.db_sink"]
+    init: true
+    environment: *app-env
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+
+  dashboard:
+    profiles: [showcase]
+    build: .
+    command: ["python", "-m", "streamlit", "run", "src/dashboard.py"]
+    init: true
+    environment:
+      <<: *app-env
+      DASHBOARD_MODE: live
+      STREAMLIT_SERVER_ADDRESS: 0.0.0.0
+      STREAMLIT_SERVER_HEADLESS: "true"
+      STREAMLIT_BROWSER_GATHER_USAGE_STATS: "false"
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-8501}:8501"
+    depends_on:
+      - db-sink
+
   smoke:
     profiles: [test]
     build: .
@@ -136,3 +205,4 @@ volumes:
   kafka-data:
   postgres-data:
   dev-venv:
+  producer-data:

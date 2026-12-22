@@ -5,6 +5,17 @@
 !.env.example
 .devcontainer
 /data/local/
+/results/
+/AGENTS
+/AGENTS*.md
+/PROJECT
+/PROJECT*.md
+/STATUS
+/STATUS.md
+/decisions/
+/.agents/
+/.codex/
+/.aws/
 **/__pycache__/
 .ruff_cache
 .pytest_cache

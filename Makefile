@@ -134,7 +134,7 @@ run-ui:  ## Запустить Streamlit с данными из PostgreSQL
 demo:  ## Запустить Streamlit на демонстрационных данных без БД
 	DASHBOARD_MODE=demo $(RUN) python -m streamlit run src/dashboard.py
 
-load-airports:  ## Заменить справочник в PostgreSQL данными из data/local/airports.csv
+load-airports:  ## Заменить справочник в PostgreSQL данными из data/airports.csv
 	$(RUN) python -m src.airports
 
 check-stream:  ## Снимки → Kafka → БД на изолированном стенде с остановленным sink

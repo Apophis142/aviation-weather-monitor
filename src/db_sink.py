@@ -34,7 +34,7 @@ def connect():
 
 def initialize(db):
     with db.transaction():
-        airports.initialize(db)
+        airports.import_csv(db, airports.DEFAULT_PATH, only_if_empty=True)
         db.execute("""
             CREATE TABLE IF NOT EXISTS pirep_enriched (
                 event_id text PRIMARY KEY,

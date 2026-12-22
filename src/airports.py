@@ -4,7 +4,7 @@ import argparse
 import csv
 from pathlib import Path
 
-DEFAULT_PATH = Path("data/local/airports.csv")
+DEFAULT_PATH = Path(__file__).resolve().parents[1] / "data" / "airports.csv"
 FIELDS = (
     "id",
     "ident",
@@ -36,27 +36,35 @@ def initialize(db):
     db.execute("CREATE INDEX IF NOT EXISTS airports_ident ON airports(ident)")
 
 
-def import_csv(db, path):
-    with path.open(encoding="utf-8-sig", newline="") as stream, db.transaction():
-        reader = csv.DictReader(stream, strict=True)
-        if not set(FIELDS).issubset(reader.fieldnames or []):
-            raise ValueError("Missing OurAirports columns")
+def import_csv(db, path, *, only_if_empty=False):
+    """Serialize the initial load with other writers, preserving existing catalogues."""
+    with db.transaction():
         initialize(db)
-        db.execute(
-            "CREATE TEMP TABLE incoming_airports (LIKE airports INCLUDING ALL) ON COMMIT DROP"
-        )
-        count = 0
-        with db.cursor() as cursor, cursor.copy("COPY incoming_airports FROM STDIN") as copy:
-            for row in reader:
-                if None in row or None in row.values():
-                    raise ValueError(f"Invalid record on line {reader.line_num}")
-                copy.write_row([row[key].strip() or None for key in FIELDS])
-                count += 1
-        if not count:
-            raise ValueError("Empty airport catalogue")
         db.execute("LOCK TABLE airports IN SHARE ROW EXCLUSIVE MODE")
-        db.execute("DELETE FROM airports")
+        if only_if_empty and db.execute("SELECT 1 FROM airports LIMIT 1").fetchone():
+            return 0
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            count = _stage_csv(db, stream)
+        if not only_if_empty:
+            db.execute("DELETE FROM airports")
         db.execute("INSERT INTO airports SELECT * FROM incoming_airports")
+    return count
+
+
+def _stage_csv(db, stream):
+    reader = csv.DictReader(stream, strict=True)
+    if not set(FIELDS).issubset(reader.fieldnames or []):
+        raise ValueError("Missing OurAirports columns")
+    db.execute("CREATE TEMP TABLE incoming_airports (LIKE airports INCLUDING ALL) ON COMMIT DROP")
+    count = 0
+    with db.cursor() as cursor, cursor.copy("COPY incoming_airports FROM STDIN") as copy:
+        for row in reader:
+            if None in row or None in row.values():
+                raise ValueError(f"Invalid record on line {reader.line_num}")
+            copy.write_row([row[key].strip() or None for key in FIELDS])
+            count += 1
+    if not count:
+        raise ValueError("Empty airport catalogue")
     return count
 
 

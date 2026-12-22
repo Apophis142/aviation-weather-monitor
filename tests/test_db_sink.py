@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from src import db_sink
+from src import airports, db_sink
 from src.schemas import Pirep
 
 NOW = datetime(2026, 12, 20, 12, tzinfo=UTC)
@@ -180,11 +180,31 @@ def test_metar_postgres():
         assert result["avg_dewpoint_c"] is None
 
 
+def test_bundled_airports_load_once():
+    db = Mock()
+    db.transaction.side_effect = lambda: nullcontext()
+    db.execute.return_value.fetchone.side_effect = [None, (1,)]
+    cursor = Mock()
+    db.cursor.return_value = nullcontext(cursor)
+    records = {}
+
+    class Copy:
+        def write_row(self, values):
+            row = dict(zip(airports.FIELDS, values, strict=True))
+            if row["icao_code"] in {"EHAM", "EGLL"}:
+                records[row["icao_code"]] = row["iata_code"]
+
+    cursor.copy.return_value = nullcontext(Copy())
+    db_sink.initialize(db)
+    assert records == {"EHAM": "AMS", "EGLL": "LHR"}
+    db_sink.initialize(db)
+    cursor.copy.assert_called_once()
+    assert not any("DELETE FROM airports" in call.args[0] for call in db.execute.call_args_list)
+
+
 @pytest.mark.skipif(os.getenv("TEST_PIREP_POSTGRES") != "1", reason="requires local PostgreSQL")
 def test_ourairports_snapshot(tmp_path):
     import csv
-
-    from src import airports
 
     path = tmp_path / "airports.csv"
     with path.open("w", newline="") as stream:
@@ -211,8 +231,12 @@ def test_ourairports_snapshot(tmp_path):
         )
     with db_sink.connect() as db:
         db.execute("SET search_path TO pg_temp")
+        db_sink.initialize(db)
+        assert airports.lookup(db, ["EHAM"])["EHAM"]["iata"] == "AMS"
         for _ in range(2):
             assert airports.import_csv(db, path) == 2
+        db_sink.initialize(db)
+        assert db.execute("SELECT count(*) FROM airports").fetchone() == (2,)
         found = airports.lookup(db, ["EHAM", "SHARED", "TEST", "UNKNOWN"])
         assert set(found) == {"EHAM", "TEST"}
         assert found["EHAM"]["elevation"] == -11

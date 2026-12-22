@@ -63,6 +63,6 @@ Streamlit показывает синтетические данные шест�
 
 ## Документация
 
-[Обработка METAR](docs/processor.md) · [Replay и масштабирование](docs/replay.md) · [Классификатор PIREP](docs/pirep-classifier.md) · [Контракты данных](docs/contracts.md)
+[Архитектура потоковой обработки](docs/stream-processing.md) · [Настройка обработчика METAR](docs/processor.md) · [Replay и масштабирование](docs/replay.md) · [Классификатор PIREP](docs/pirep-classifier.md) · [Контракты данных](docs/contracts.md)
 
 Учебный проект по потоковой обработке данных. Для решений о безопасности полётов используйте официальные источники.

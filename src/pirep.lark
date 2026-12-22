@@ -1,0 +1,53 @@
+// Scan a complete remark. Incomplete modifier groups are allowed so that
+// a missing weather term does not prevent parsing the next observation.
+start: item*
+?item: PHASE | APPROACH | DEPARTURE | RUNWAY | event | JOIN | NOISE | LIGHTS
+     | SUFFIX | POST_LEVEL | QUALIFIER | RANGE | LOCATION | CORRECTION | SURFACE | EXCEPTION
+
+event: STATUS QUALIFIER? _qualified?
+     | _qualified
+_qualified: FREQUENCY intensity? _observation?
+          | intensity FREQUENCY? _observation?
+          | _observation
+intensity: BORDERLINE? LEVEL (RANGE LEVEL)?
+_observation: phenomenon (SUFFIX | POST_LEVEL)?
+?phenomenon: WEATHER | VISIBILITY | SIGNED_PRECIP | ICING | CAT | STORM_RAIN | LIGHTNING | WIND_SHEAR | TURB
+
+// PHASE, WEATHER, LEVEL, FREQUENCY and STATUS come from the Python lexicon.
+RUNWAY.5: /(?:RWY|RY|RUNWAY) *(?:0?[1-9]|[12][0-9]|3[0-6])(?: *[LCR])?\b/
+_DISTANCE: /(?:[0-9]+ [0-9]+\/[0-9]+|[0-9]+(?:[.\/][0-9]+)?)/
+_UNIT: /(?:SM|NM|MILES?|MI|KM)/
+VISIBILITY.5: /(?:VISIBILITY|VSBY|VIS|FV) *(?:(?:LESS THAN|BELOW|BLW|DECREASES TO|<) *)?/ _DISTANCE /(?: *(?:SM|NM|MILES?|MI|KM))?\b(?! *(?:[-\/]|M\b|FT\b))/
+            | _DISTANCE " "? _UNIT / +(?:VISIBILITY|VSBY|VIS)\b/
+            | /(?:VIS|FV) *[0-9]+V[0-9]+(?:SM)?\b/
+SIGNED_PRECIP.5: /[+-] *(?:RA|RAIN|SN|SNOW|SHRA|SHSN|DZ|FZDZ|FZRA|RASN|GR|GS)\b/
+STORM_RAIN.5: /[+-]?TSRA\b/
+LIGHTNING.5: /LTG(?:IC|CC|CG|CA)+\b/
+WIND_SHEAR.5: /(?:LWLS|LLLWS|SHEAR)\b(?= *[+\-0-9])/
+TURB.5: /(?:(?<=MOD )|(?<=LGT )|(?<=SEV )|(?<=MODERATE ))(?:CAT|TUB)\b(?! *(?:I{1,3}[ABC]?|[123])\b)/
+// IC is a PIREP group as well as a weather code. Require icing context.
+ICING.5: /IC\b(?= *(?:(?:BTN|FM|AT|IN CLOUDS?|TYPE)\b|[0-9]{3}\b))|(?<=[0-9] )IC\b|(?<=TRACE )IC\b/
+CAT.5: /CAT\b(?! *(?:I{1,3}[ABC]?|[123])\b)(?= *(?:[0-9]{3}|FL[0-9]+|ABV|BLO)\b)|CLEAR AIR TURBULENCE\b/
+SUFFIX.6: /(?:NEGATIVE|NEG|NIL)(?= *[.,;]| *$)|NOT REPORTED\b|(?:ADVISOR(?:Y|IES)|ALERTS?|WARNINGS?)\b|DEPICTED\b/
+        | /(?<=TB )(?:SMTH|SMOOTH|CORRECTION)\b/
+BORDERLINE.4: /BORDER ?LINE(?= (?:MDT|MOD|MODERATE|SEV|SEVERE)\b)/
+QUALIFIER.2: /(?:ANY|OTHER|SIGNIFICANT|SIG|REPORTED|WIND OR)\b/
+JOIN.2: /AND\b|OR\b|[&\/]/
+LIGHTS.7: /(?:ON )?(?:APCH|APPROACH|RWY|RY) (?:LGT|LIGHTS?)\b/
+// Protect non-observations before interpreting the weather or phase inside them.
+LOCATION.8: /(?:ON )?(?:APCH|APPROACH|DEP|DEPT|DEPARTURE|ARRIVAL) (?:END|SIDE)\b/
+          | /(?:MISSED APPROACH|NOT ON FINAL|VECTOR TO [A-Z0-9]+ FINAL)\b/
+CORRECTION.8: /CORR? (?:COPY )?(?:(?:SA-ID|LOCTN|ALT|TEMP|RMK|WIND|SKY|ICE|TURB|TB) AND )*(?:ICE|TURB|TB)\b/
+SURFACE.8: /(?:COMPACTED|PACKED) (?:SNOW|SN)\b|(?:SNOW|SN) DRIFTS?\b/
+         | /(?:COVERED (?:IN|WITH)|BA (?:POOR|MEDIUM|GOOD)|RAMP|WATER OVER|[0-9]+%|[0-9]+ *IN(?:CHES)?(?: DRY)?) (?:SNOW|SN|ICE)\b/
+EXCEPTION.8: /NO (?:VISIBILITY|VIS) (?:RESTRICTIONS?|ISSUES?|PROBLEMS?)\b|GOOD VIS\b/
+APPROACH.5: /(?:APPROACH|APCH|APPCH|APRCH|APP|FA)\b(?= *(?:RWY|RY|RUNWAY|R?\d{1,2}\b))/
+          | /(?:ON|DURING|IN|WHOLE) (?:THE )?(?:APPROACH|APCH|APPCH|APP)\b(?! END)/
+          | /(?:AT|@) (?:MINS|MINIMUMS)\b|\d+MF\b/
+          | /(?:ILS|RNAV|RNP) (?:[A-Z] )?APPROACH\b/
+// DEP can also name a procedure. Require an explicit action or adjacent runway.
+DEPARTURE.5: /(?:DEPARTING|DEPARTED|DEP|DEPARTURE)\b(?= *(?:OFF |FROM )?(?:RWY|RY|RUNWAY) *\d)/
+           | /ON (?:DEP|DEPARTURE)\b(?! END)/
+
+NOISE: /[A-Z0-9]+|[^\s]/
+%ignore " "

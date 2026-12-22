@@ -9,10 +9,11 @@ from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
 from . import airports
-from .schemas import INPUTS, Metar, MetarAlert, MetarStats, Pirep
+from .schemas import INPUTS, EnrichedPirep, Metar, MetarAlert, MetarStats, Pirep
 
 TOPICS = {
     **INPUTS,
+    "pirep.enriched": (EnrichedPirep, "event_id"),
     "metar.stats": (MetarStats, "airport_id"),
     "metar.alerts": (MetarAlert, "airport_id"),
 }
@@ -34,6 +35,14 @@ def connect():
 def initialize(db):
     with db.transaction():
         airports.initialize(db)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS pirep_enriched (
+                event_id text PRIMARY KEY,
+                processed_at timestamptz NOT NULL,
+                status text NOT NULL,
+                payload jsonb NOT NULL
+            )
+        """)
         db.execute("""
             CREATE TABLE IF NOT EXISTS pirep_raw (
                 event_id text PRIMARY KEY,
@@ -73,7 +82,19 @@ def initialize(db):
 
 def store(db, event):
     payload = Jsonb(event.model_dump(mode="json"))
-    if isinstance(event, Pirep):
+    if isinstance(event, EnrichedPirep):
+        db.execute(
+            """INSERT INTO pirep_enriched (event_id, processed_at, status, payload)
+               VALUES (%s, %s, %s, %s)
+               ON CONFLICT (event_id) DO UPDATE SET
+                 processed_at = excluded.processed_at, status = excluded.status,
+                 payload = excluded.payload
+               WHERE (excluded.status = 'ok' AND pirep_enriched.status <> 'ok')
+                  OR (excluded.processed_at > pirep_enriched.processed_at
+                      AND (excluded.status = 'ok' OR pirep_enriched.status <> 'ok'))""",
+            (event.event_id, event.processed_at, event.status, payload),
+        )
+    elif isinstance(event, Pirep):
         db.execute(
             """INSERT INTO pirep_raw (event_id, event_time, payload) VALUES (%s, %s, %s)
                ON CONFLICT (event_id) DO NOTHING""",
@@ -126,12 +147,13 @@ def persist(db, consumer, message):
 
 def read_reports(db, start, end):
     rows = db.execute(
-        """SELECT payload FROM pirep_raw
-           WHERE event_time >= %s AND event_time < %s
-           ORDER BY event_time DESC, event_id DESC""",
+        """SELECT r.payload, e.payload FROM pirep_raw r
+           LEFT JOIN pirep_enriched e USING (event_id)
+           WHERE r.event_time >= %s AND r.event_time < %s
+           ORDER BY r.event_time DESC, r.event_id DESC""",
         (start, end),
     )
-    return [Pirep.model_validate(payload).model_dump() for (payload,) in rows]
+    return [dict(Pirep.model_validate(raw).model_dump(), nlp=nlp) for raw, nlp in rows]
 
 
 def read_latest(db, start, end):

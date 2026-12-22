@@ -142,6 +142,16 @@ services:
       kafka-init:
         condition: service_completed_successfully
 
+  nlp-worker:
+    build: .
+    command: ["python", "-m", "src.nlp_worker"]
+    init: true
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9094
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+
   db-sink:
     build: .
     command: ["python", "-m", "src.db_sink"]

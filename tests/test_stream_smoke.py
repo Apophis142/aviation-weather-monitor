@@ -14,7 +14,7 @@ from confluent_kafka.admin import AdminClient, NewTopic
 from dotenv import load_dotenv
 from streamlit.testing.v1 import AppTest
 
-from src import db_sink, producer
+from src import db_sink, nlp_worker, producer
 from src.schemas import Metar, MetarAlert, MetarStats
 
 pytestmark = pytest.mark.skipif(
@@ -40,6 +40,14 @@ def test_pipeline(tmp_path, monkeypatch):
             "auto.offset.reset": "earliest",
         }
     )
+    worker = Consumer(
+        {
+            **config,
+            "group.id": prefix + "nlp",
+            "enable.auto.commit": False,
+            "auto.offset.reset": "earliest",
+        }
+    )
     sender = Producer({**config, "enable.idempotence": True, "message.timeout.ms": 10000})
     original = producer.kafka_message
 
@@ -58,7 +66,7 @@ def test_pipeline(tmp_path, monkeypatch):
             row = f"TEST EHAM {wind}KT,{now.isoformat()},52.31,4.77,EHAM,3,{wind},36,4"
         else:
             header += "report_type,turbulence_intensity"
-            row = f"TEST UA /TB MOD,{now.isoformat()},51,4,PIREP,MOD"
+            row = f"TEST UA /TB MOD /RM LLWS ON FINAL,{now.isoformat()},52.31,4.77,PIREP,MOD"
         return httpx.Response(200, content=gzip.compress(f"{header}\n{row}\n".encode()))
 
     def drain(db, expected):
@@ -79,6 +87,7 @@ def test_pipeline(tmp_path, monkeypatch):
             ].result(15)
             created.append(name)
         consumer.subscribe(created)
+        worker.subscribe([prefix + "pirep.raw"])
         with (
             db_sink.connect() as db,
             httpx.Client(
@@ -97,6 +106,13 @@ def test_pipeline(tmp_path, monkeypatch):
                     assert state.execute("SELECT count(*) FROM sent").fetchone()[0] == 2
                     continue
                 raw = drain(db, 2 if cycle == 0 else 1)
+                if cycle == 0:
+                    report = worker.poll(15)
+                    assert report is not None
+                    nlp_worker.process(
+                        worker, sender, report, output_topic=prefix + "pirep.enriched"
+                    )
+                    drain(db, 1)
                 msg = next(m for m in raw if m.topic() == prefix + "metar.raw")
                 event = Metar.model_validate_json(msg.value())
                 assert event.wind_speed_kt == wind
@@ -143,11 +159,14 @@ def test_pipeline(tmp_path, monkeypatch):
                 app.run()
                 assert not app.exception and not app.error
                 assert len(app.get("plotly_chart")) == 6
+                assert any("Сдвиг ветра" in m.value for m in app.markdown)
+                assert any("Заход на посадку" in m.value for m in app.markdown)
                 assert any("Турбулентность" in m.value for m in app.markdown)
                 assert any("Ветер 30 уз. ≥ 25 уз." in m.value for m in app.markdown) == bool(cycle)
             assert db.execute("SELECT count(*) FROM metar_raw").fetchone()[0] == 2
             assert db.execute("SELECT count(*) FROM pirep_raw").fetchone()[0] == 1
     finally:
+        worker.close()
         consumer.close()
         if created:
             for future in admin.delete_topics(created).values():

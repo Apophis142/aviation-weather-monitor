@@ -195,6 +195,8 @@ def test_weather_alert_rules():
 
 
 def test_pilot_report_range_and_intensity():
+    from datetime import timedelta
+
     from src.dashboard import pilot_warnings
     from src.dashboard_demo import END, pilot_reports
 
@@ -205,7 +207,7 @@ def test_pilot_report_range_and_intensity():
     warnings = list(pilot_warnings(reports, start, END))
     assert len(warnings) == 1
     assert warnings[0][1:] == ("Турбулентность (умеренная)", "orange")
-    assert list(pilot_warnings(reports, reports[1]["event_time"], END))[1][1:] == (
+    assert list(pilot_warnings(reports, END - timedelta(minutes=130), END))[-1][1:] == (
         "Обледенение (сильное)",
         "red",
     )
@@ -224,18 +226,12 @@ def test_six_independent_series():
     assert stats.loc[stats.airport_id == "EBBR", "max_wind_gust_kt"].isna().all()
 
 
-def test_new_alert_filters_and_period(monkeypatch):
-    from datetime import timedelta
-
-    from src import dashboard_demo
-
-    reports = dashboard_demo.pilot_reports()
-    reports[1]["event_time"] = dashboard_demo.END - timedelta(hours=4)
-    monkeypatch.setattr(dashboard_demo, "pilot_reports", lambda: reports)
-
+def test_new_alert_filters_and_period():
     app = AppTest.from_file("../src/dashboard.py", default_timeout=15).run()
-    title = "Предупреждения пилотов (PIREP) за выбранный период"
+    title = "Предупреждения пилотов за выбранный период"
     assert app.expander[0].label == title
+    assert len(app.expander[0].text) == 4
+    assert any("Сдвиг ветра" in item.value for item in app.expander[0].markdown)
     assert any("Обледенение" in item.value for item in app.expander[0].markdown)
     app.selectbox[1].select(3).run()
     assert app.expander[0].label == title
@@ -249,32 +245,18 @@ def test_new_alert_filters_and_period(monkeypatch):
     assert not app.exception
 
 
-def test_pirep_live_without_nlp(monkeypatch):
+def test_no_global_reports_without_airport(monkeypatch):
     from contextlib import nullcontext
-    from datetime import timedelta
 
     from src import db_sink
 
-    def raw_reports(db, start, end):
-        return [
-            dict(
-                event_time=end - timedelta(minutes=1),
-                lat=None,
-                lon=None,
-                altitude_ft_msl=8000,
-                turbulence=[{"intensity": "MOD"}],
-                icing=[],
-            )
-        ]
-
     monkeypatch.setenv("DASHBOARD_MODE", "live")
     monkeypatch.setattr(db_sink, "connect", nullcontext)
-    monkeypatch.setattr(db_sink, "read_reports", raw_reports)
+    monkeypatch.setattr(db_sink, "read_reports", lambda *_: pytest.fail("No airport"))
     monkeypatch.setattr(db_sink, "read_latest", lambda *_: [])
     app = AppTest.from_file("../src/dashboard.py", default_timeout=15).run()
     assert not app.exception
-    assert any("Турбулентность" in item.value for item in app.markdown)
-    assert not any("Обледенение" in item.value for item in app.markdown)
+    assert not app.expander
     assert not app.get("plotly_chart")
 
 

@@ -57,7 +57,7 @@ start:  ## Запустить весь стенд (SOURCE=awc или file, REPLI
 		export REPLAY_FILE="$$FILE" REPLAY_INPUT=/input/events.jsonl; \
 	fi; \
 	$(COMPOSE) --profile showcase stop "$$other_service" && \
-	PROCESSOR_TOPIC_PREFIX= $(COMPOSE) --profile showcase up -d --build --scale "processor=$$REPLICAS" kafka-ui postgres processor dashboard && \
+	PROCESSOR_TOPIC_PREFIX= $(COMPOSE) --profile showcase up -d --build --scale "processor=$$REPLICAS" kafka-ui postgres processor nlp-worker dashboard && \
 	$(COMPOSE) --profile showcase up -d --build --no-deps "$$source_service"
 
 up:  ## Запустить Kafka, инициализацию топиков, Kafka UI и PostgreSQL

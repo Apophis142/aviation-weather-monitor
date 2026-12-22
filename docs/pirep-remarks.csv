@@ -1,0 +1,13 @@
+code,definition,category,value
+DURC,during climb,phase,climb
+DURD,during descent,phase,descent
+APCH,approach,procedure,approach
+LLWS,low level wind shear,phenomenon,wind_shear
+TURB,turbulence,phenomenon,turbulence
+MTW,mountain wave,phenomenon,mountain_wave
+RWY,runway,location,runway
+RY,runway,location,runway
+SFC,surface,location,surface
+KT,knots,unit,knot
+VIS,visibility,parameter,visibility
+OCNL,occasional,frequency,occasional

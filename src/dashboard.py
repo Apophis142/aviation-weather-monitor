@@ -58,7 +58,6 @@ def live_stations(rows, directory):
             location="",
             municipality=None,
             country=None,
-            from_directory=False,
             assessment_pending=True,
         )
         if info:
@@ -68,7 +67,7 @@ def live_stations(rows, directory):
                 location.append(f"Высота над уровнем моря {info['elevation']} фут.")
             station["location"] = ", ".join(filter(None, location))
             if row["lat"] is None or row["lon"] is None:
-                station.update(lat=info["lat"], lon=info["lon"], from_directory=True)
+                station.update(lat=info["lat"], lon=info["lon"])
         stations.append(station)
     return pd.DataFrame(stations)
 
@@ -629,7 +628,7 @@ def airport_table(latest, alerts):
         visibility(row.visibility_m, row.visibility_is_lower_bound) for row in rows.itertuples()
     ]
     hints = {
-        "name": "Под названием указан населённый пункт из OurAirports, если он известен. Нажмите на строку, чтобы открыть карту.",
+        "name": "Под названием указан населённый пункт, если он известен. Нажмите на строку, чтобы открыть карту.",
         "country": "Двухбуквенный код страны. Прочерк означает, что страна неизвестна.",
         "status": "Состояние по последней сводке и учебным правилам предупреждений.",
         "category": CATEGORY_HELP,
@@ -730,9 +729,6 @@ def live_dashboard():
     except (psycopg.Error, KeyError, ValueError):
         st.error("Не удалось прочитать данные. Проверьте подключение к PostgreSQL и формат данных.")
         return
-    st.caption(
-        f"Названия и сведения об аэропортах — OurAirports. Совпадений: {len(directory)} из {len(latest)}."
-    )
     if alerts.empty:
         st.caption("Нет результатов проверки предупреждений METAR. Состояние погоды не оценено.")
     show_dashboard(latest, stats, alerts, reports, end, live=True)
@@ -740,6 +736,15 @@ def live_dashboard():
 
 def render():
     st.set_page_config(page_title="Погода в аэропортах", layout="wide")
+    st.html("""
+        <style>
+        [data-testid="stAppDeployButton"],
+        [data-testid="stMainMenu"],
+        [data-testid="stStatusWidget"] {
+            display: none !important;
+        }
+        </style>
+    """)
     mode = os.getenv("DASHBOARD_MODE", dotenv_values(".env").get("DASHBOARD_MODE", "demo"))
     if mode == "demo":
         st.caption(f"ДЕМО / ЗАПАДНАЯ ЕВРОПА / {END:%d.%m.%Y}, {END:%H:%M} UTC")
@@ -799,8 +804,7 @@ def show_dashboard(latest, stats, alerts, reports, end, *, live):
     indicators(chosen, alerts)
     if pd.notna(chosen.lat) and pd.notna(chosen.lon):
         st.caption(
-            f"Широта {chosen.lat:.4f}°, Долгота {chosen.lon:.4f}°"
-            + (" (OurAirports)" if live and chosen.from_directory else ""),
+            f"Широта {chosen.lat:.4f}°, Долгота {chosen.lon:.4f}°",
             help="Координаты аэродрома в градусах. Отрицательные значения означают южную широту или западную долготу.",
         )
     with st.container(border=True):

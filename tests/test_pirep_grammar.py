@@ -101,3 +101,87 @@ def test_visibility_not_assumed_from_unsupported_or_high_values(text):
 
 def test_visibility_in_km():
     assert analyze_remarks("VIS 6KM")["hazards"] == ["low_visibility"]
+
+
+@pytest.mark.parametrize(
+    "text,hazards,severity",
+    [
+        ("OCNL LTGICCG", ["other"], "unknown"),
+        ("FRQ LTGCA", ["other"], "unknown"),
+        ("NMRS TS S MOV E", ["other"], "unknown"),
+        ("TORNADO W MOV E", ["other"], "unknown"),
+        ("MOD CAT ABV 290", ["turbulence"], "moderate"),
+        ("MOD-SEV CAT 350", ["turbulence"], "unknown"),
+        ("CAT II ILS", [], "unknown"),
+        ("MDT MIXED ICING", ["icing"], "moderate"),
+        ("TRACE IC BTN 060 AND 080", ["icing"], "unknown"),
+        ("IC", [], "unknown"),
+        ("LGT ICE PELLETS", ["precipitation"], "light"),
+        ("MODERATE RAIN SMOOTH", ["precipitation"], "moderate"),
+        ("-TSRA", ["precipitation", "other"], "light"),
+        ("NO SIGNS OF TSRA", [], "unknown"),
+        ("NEG TB & ICE. VIRGA", ["precipitation"], "unknown"),
+        ("TB SMTH. UDDF", ["other"], "unknown"),
+        ("COR ALT AND TURB. LGT BUMPS", ["turbulence"], "light"),
+        ("COR LLWS -15KT", ["wind_shear"], "unknown"),
+        ("RWY COVERED IN SNOW. -SN", ["precipitation"], "light"),
+        ("BA POOR ICE", [], "unknown"),
+        ("LLWAS WARNING WSHFT", [], "unknown"),
+        ("WIND SHEAR WARNING", [], "unknown"),
+        ("BORDERLINE MOD TURB", ["turbulence"], "unknown"),
+        ("NOT ASSOCIATED WITH PRECIP", [], "unknown"),
+    ],
+)
+def test_weather_context(text, hazards, severity):
+    result = analyze_remarks(text)
+    assert result["hazards"] == hazards
+    assert result["severity"] == severity
+
+
+@pytest.mark.parametrize(
+    "text,phase",
+    [
+        ("TKOF RWY 12", "takeoff"),
+        ("RY 12L DEP", "takeoff"),
+        ("ON DEPARTURE END RWY 12", "unknown"),
+        ("ON DEPARTURE DURC", "climb"),
+        ("DURD LDG RWY 12", "landing"),
+        ("LANDING RWY 12 ON FINAL", "approach"),
+        ("DURD FAP RY 12", "approach"),
+        ("FA RWY 12", "approach"),
+        ("DURD APCH RWY 12", "approach"),
+        ("APCH END RWY 12", "unknown"),
+        ("APPROACH LIGHTS", "unknown"),
+        ("DURC ON FINAL", "unknown"),
+        ("CLB AND DSCNT", "unknown"),
+    ],
+)
+def test_phase_context(text, phase):
+    assert analyze_remarks(text)["flight_phase"] == phase
+
+
+@pytest.mark.parametrize(
+    "text", ["VIS <5SM", "FV02V06SM", "4 MILES VISIBILITY", "LWR VSBY", "1/2NM VIS"]
+)
+def test_explicit_reduced_visibility(text):
+    assert analyze_remarks(text)["hazards"] == ["low_visibility"]
+
+
+@pytest.mark.parametrize(
+    "text", ["5 MILES VIS", "VIS 5V7", "NO VISIBILITY RESTRICTIONS", "GOOD VIS NIL ICE"]
+)
+def test_visibility_exclusions(text):
+    assert not analyze_remarks(text)["hazards"]
+
+
+def test_phase_and_location_boundaries():
+    assert analyze_remarks("150 DEP CONTROL")["flight_phase"] == "unknown"
+    assert analyze_remarks("ON APCH END RWY 07")["flight_phase"] == "unknown"
+    assert analyze_remarks("RCA FL340")["flight_phase"] == "cruise"
+    assert analyze_remarks("FL340")["flight_phase"] == "unknown"
+
+
+def test_surface_accumulation_and_visibility():
+    assert analyze_remarks("BA POOR 1/8IN DRY SN")["hazards"] == []
+    assert analyze_remarks("IN DRY SNOW SHOWERS")["hazards"] == ["precipitation"]
+    assert analyze_remarks("ZERO VISIBILITY")["hazards"] == ["low_visibility"]

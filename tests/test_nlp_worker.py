@@ -57,7 +57,8 @@ def test_geography_and_unique_hazards():
     raw["nlp"] = nlp_worker.enrich(REPORT).model_dump()
     items = list(pilot_details([raw], NOW, NOW + timedelta(hours=1), raw))
     assert items[0]["hazards"] == {"turbulence": "moderate"}
-    assert nearby(items[0]) and nearby({"distance": 50}) and not nearby({"distance": 50.01})
+    assert nearby(items[0], 5)
+    assert nearby({"distance": 20}, 20) and not nearby({"distance": 20.01}, 20)
     assert distance_nm(raw, dict(raw, lat=None)) is None
     assert distance_nm(raw, dict(raw, lat=1)) == pytest.approx(60.04, abs=0.01)
     assert distance_nm(dict(raw, lon=179.9), dict(raw, lon=-179.9)) < 13
@@ -85,14 +86,14 @@ def test_enrichment_before_raw_and_retry():
         assert len(rows) == 1 and rows[0]["nlp"]["status"] == "ok"
 
 
-def test_dashboard_hour_and_area(monkeypatch):
+def test_dashboard_default_area(monkeypatch):
     from streamlit.testing.v1 import AppTest
 
     from src import dashboard_demo
 
     end = dashboard_demo.END
     rows = []
-    for minutes, lon in [(60, 4.77), (61, 4.77), (1, 10), (2, None)]:
+    for minutes, lon in [(60, 4.77), (61, 5.4), (1, 10), (2, None)]:
         report = REPORT.model_copy(
             update=dict(
                 event_time=end - timedelta(minutes=minutes),
@@ -108,11 +109,17 @@ def test_dashboard_hour_and_area(monkeypatch):
     app = AppTest.from_file("../src/dashboard.py", default_timeout=15).run()
     app.selectbox[0].select("EHAM").run()
     assert not app.exception
-    assert any("Всего сообщений: 1, с отмеченными явлениями: 1" in c.value for c in app.caption)
-    assert any("Сдвиг ветра (NLP)" in m.value for m in app.markdown)
+    assert not any("за последний час" in m.value for m in app.markdown)
+    assert any("Сдвиг ветра" in m.value for m in app.markdown)
     assert any("Заход на посадку" in m.value for m in app.markdown)
-    assert len(app.expander[0].text) == 4
-    app.expander[0].checkbox[0].check().run()
     assert len(app.expander[0].text) == 2
+    assert app.slider[0].value == 50 and not app.expander[0].checkbox
+    app.slider[0].set_value(10).run()
+    assert len(app.expander[0].text) == 1
+    app.selectbox[0].select("EGLL").run()
+    assert app.slider[0].value == 10
+    assert not app.expander[0].text
+    app.selectbox[0].select("EHAM").run()
+    assert len(app.expander[0].text) == 1
     app.expander[0].multiselect[0].select("icing").run()
     assert not app.exception and not app.expander[0].text

@@ -63,8 +63,10 @@ def weather_alerts(layers, weather):
 
 
 def pilot_reports():
-    """Synthetic structured layers from pirep.raw, independent of airport IDs."""
-    return [
+    """Add local remarks to the synthetic structured reports without using Kafka."""
+    from .pirep_grammar import analyze_remarks
+
+    reports = [
         dict(
             event_time=END - timedelta(minutes=25),
             lat=51.8,
@@ -72,6 +74,7 @@ def pilot_reports():
             altitude_ft_msl=8000,
             turbulence=[{"intensity": "MOD"}],
             icing=[],
+            raw_text="EHAM UA /TM 2035 /FL080 /TB MOD",
         ),
         dict(
             event_time=END - timedelta(hours=2, minutes=10),
@@ -80,8 +83,32 @@ def pilot_reports():
             altitude_ft_msl=6000,
             turbulence=[],
             icing=[{"intensity": "SEV"}],
+            raw_text="EDKA UA /TM 1850 /FL060 /IC SEV",
         ),
     ]
+    for minutes, code, lat, lon, altitude, remarks in (
+        (40, "EHAM", 52.22, 4.65, 1500, "LIGHT RAIN ON FINAL"),
+        (75, "EHAM", 52.40, 4.81, 900, "LLWS ON FINAL"),
+        (105, "EGLL", 51.49, -0.62, 4000, "MOD TURB DURC"),
+        (165, "EDDF", 50.12, 8.44, 7000, "LGT ICING DURD"),
+        (220, "LFPG", 49.08, 2.71, 2000, "LOW VISIBILITY ON FINAL"),
+        (280, "EHAM", 52.56, 5.01, 6500, "MOD ICING DURD"),
+        (340, "EBBR", 50.83, 4.32, 3000, "LIGHT RAIN DURC"),
+        (390, "EDDH", 53.71, 10.12, 5500, "SEV TURB DURD"),
+    ):
+        observed = END - timedelta(minutes=minutes)
+        reports.append(
+            dict(
+                event_time=observed,
+                lat=lat,
+                lon=lon,
+                altitude_ft_msl=altitude,
+                raw_text=f"{code} UA /TM {observed:%H%M} /FL{altitude // 100:03d} /RM {remarks}",
+                remarks=remarks,
+                nlp=analyze_remarks(remarks),
+            )
+        )
+    return sorted(reports, key=lambda report: report["event_time"], reverse=True)
 
 
 def snapshots():

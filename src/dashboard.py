@@ -680,13 +680,7 @@ LAYER_LEVELS = {
     "SEV": "severe",
     "EXTRM": "extreme",
 }
-NLP_STATUS = {
-    "ok": "NLP",
-    "skipped": "Нет комментария",
-    "error": "Ошибка NLP",
-    "pending": "Нет результата NLP",
-}
-RADIUS_NM = 50
+MAX_RADIUS_NM = 50
 
 
 def distance_nm(report, station):
@@ -718,7 +712,6 @@ def pilot_details(reports, start, end, station=None):
             level = next((LAYER_LEVELS[c] for c in reversed(LAYER_LEVELS) if c in codes), None)
             if level:
                 hazards[key] = level
-        structured = set(hazards)
         # A report-level intensity cannot be attributed to each of several hazards.
         predicted = nlp.get("hazards", [])
         for key in predicted:
@@ -727,9 +720,7 @@ def pilot_details(reports, start, end, station=None):
             report=report,
             distance=distance_nm(report, station),
             hazards=hazards,
-            structured=structured,
             phase=nlp.get("flight_phase"),
-            status=nlp.get("status", "pending"),
         )
 
 
@@ -758,11 +749,11 @@ def pilot_warnings(reports, start, end):
             yield item["report"], label, color
 
 
-def nearby(item):
-    return item["distance"] is not None and item["distance"] <= RADIUS_NM
+def nearby(item, radius_nm):
+    return item["distance"] is not None and item["distance"] <= radius_nm
 
 
-def show_report(item, *, compact=False):
+def show_report(item):
     report = item["report"]
     position = "Координаты неизвестны"
     if item["distance"] is not None:
@@ -772,76 +763,41 @@ def show_report(item, *, compact=False):
     altitude = reading(report["altitude_ft_msl"], "фут.")
     st.caption(f"{report['event_time']:%d.%m %H:%M} UTC, {position}, высота ВС (MSL): {altitude}")
     with st.container(horizontal=True):
-        for key, label, color in hazard_labels(item):
-            if key not in item["structured"]:
-                label += " (NLP)"
+        for _, label, color in hazard_labels(item):
             st.badge(label, color=color)
         if item["phase"] in PHASES:
             st.badge(PHASES[item["phase"]], color="blue")
-    if not compact:
-        if report.get("event_id", "").startswith("showcase-"):
-            st.caption("Учебный пример Replay")
-        if report.get("raw_text"):
+    if report.get("event_id", "").startswith("showcase-"):
+        st.caption("Учебный пример Replay")
+    if report.get("raw_text"):
+        with st.popover("Исходное сообщение"):
             st.text(report["raw_text"])
-        status = NLP_STATUS[item["status"]]
-        if item["status"] == "ok":
-            status = (
-                "Комментарий обработан NLP"
-                if report["nlp"]["hazards"]
-                else "NLP не выявил явлений в комментарии"
-            )
-        st.caption(status)
 
 
-def show_recent(items, end, station):
-    with st.container(border=True):
-        st.markdown(f"**Сообщения пилотов за последний час в радиусе {RADIUS_NM} NM**")
+def show_pilot_warnings(items, station):
+    with st.expander("Предупреждения пилотов за выбранный период"):
         if pd.isna(station.lat) or pd.isna(station.lon):
             st.caption("Координаты аэропорта неизвестны. Расстояние определить нельзя.")
             return
-        recent = [
-            item
-            for item in items
-            if nearby(item) and item["report"]["event_time"] >= end - timedelta(hours=1)
-        ]
-        if not recent:
-            st.caption("Нет сообщений за последний час.")
-            return
-        warnings = [item for item in recent if item["hazards"]]
-        st.caption(f"Всего сообщений: {len(recent)}, с отмеченными явлениями: {len(warnings)}")
-        if warnings:
-            with st.popover("Показать сообщения с явлениями"):
-                for item in warnings:
-                    show_report(item, compact=True)
-            with st.container(horizontal=True):
-                labels = {}
-                for item in warnings:
-                    for key, _, color in hazard_labels(item):
-                        if labels.get(key) != "red":
-                            labels[key] = color
-                for key, color in labels.items():
-                    st.badge(HAZARDS[key], color=color)
-
-
-def show_pilot_warnings(items, *, expanded=False, station=None):
-    with st.expander("Предупреждения пилотов (PIREP) за выбранный период", expanded=expanded):
-        if station is not None and pd.notna(station.lat) and pd.notna(station.lon):
-            if st.checkbox(f"Только в радиусе {RADIUS_NM} NM от {station.airport_id}"):
-                items = [item for item in items if nearby(item)]
-            else:
-                st.caption("Все районы полётов")
-        cols = st.columns(4)
+        radius = st.slider(
+            "Радиус от аэропорта",
+            min_value=5,
+            max_value=MAX_RADIUS_NM,
+            value=MAX_RADIUS_NM,
+            step=5,
+            format="%d NM",
+            key="pilot_radius_nm",
+            help="Расстояние от выбранного аэропорта в морских милях. 1 NM = 1,852 км.",
+        )
+        items = [item for item in items if nearby(item, radius)]
+        cols = st.columns(3)
         hazards = cols[0].multiselect("Явления", HAZARDS.keys(), format_func=HAZARDS.get)
         levels = cols[1].multiselect("Интенсивность", SEVERITIES.keys(), format_func=SEVERITIES.get)
         phases = cols[2].multiselect("Фаза полёта", PHASES.keys(), format_func=PHASES.get)
-        statuses = cols[3].multiselect(
-            "Обработка /RM", NLP_STATUS.keys(), format_func=NLP_STATUS.get
-        )
         rows = [
             item
             for item in items
             if (not phases or item["phase"] in phases)
-            and (not statuses or item["status"] in statuses)
             and (
                 not (hazards or levels)
                 or any(
@@ -873,16 +829,15 @@ def live_dashboard():
     start = end - timedelta(hours=hours)
     try:
         with db_sink.connect() as db:
-            reports = db_sink.read_reports(db, start, end)
             observations = db_sink.read_latest(db, start, end)
             directory = airports.lookup(db, [r["airport_id"] for r in observations])
             latest = live_stations(observations, directory)
-            st.caption(f"ПО ДАННЫМ POSTGRESQL / {end:%d.%m.%Y, %H:%M} UTC / METAR: {len(latest)}")
+            st.caption(f"LIVE / {end:%d.%m.%Y, %H:%M} UTC")
             if latest.empty:
                 st.selectbox("Период", PERIODS, key="period", format_func=period_label)
                 st.info("За выбранный период нет сводок METAR.")
-                show_pilot_warnings(list(pilot_details(reports, start, end)), expanded=True)
                 return
+            reports = db_sink.read_reports(db, start, end)
             alerts = pd.DataFrame(db_sink.read_alerts(db, start, end))
             if alerts.empty:
                 alerts = pd.DataFrame(columns=["event_id", "rule"])
@@ -916,7 +871,7 @@ def render():
     """)
     mode = os.getenv("DASHBOARD_MODE", dotenv_values(".env").get("DASHBOARD_MODE", "demo"))
     if mode == "demo":
-        st.caption(f"ДЕМО / ЗАПАДНАЯ ЕВРОПА / {END:%d.%m.%Y}, {END:%H:%M} UTC")
+        st.caption(f"ДЕМО / {END:%d.%m.%Y, %H:%M} UTC")
     st.title("Погода в аэропортах")
     if mode == "live":
         live_dashboard()
@@ -971,8 +926,6 @@ def show_dashboard(latest, stats, alerts, reports, end, *, live):
     if live and chosen.location:
         st.caption(chosen.location)
     indicators(chosen, alerts)
-    items = list(pilot_details(reports, end - timedelta(hours=hours), end, chosen))
-    show_recent(items, end, chosen)
     if pd.notna(chosen.lat) and pd.notna(chosen.lon):
         st.caption(
             f"Широта {chosen.lat:.4f}°, Долгота {chosen.lon:.4f}°",
@@ -1035,6 +988,7 @@ def show_dashboard(latest, stats, alerts, reports, end, *, live):
                     st.plotly_chart(trend(data, field, color), config={"displayModeBar": False})
                 else:
                     st.caption("Нет данных за этот период")
+    items = list(pilot_details(reports, end - timedelta(hours=hours), end, chosen))
     show_pilot_warnings(items, station=chosen)
 
 

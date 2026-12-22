@@ -159,7 +159,7 @@ def test_pipeline(tmp_path, monkeypatch):
                 app.run()
                 assert not app.exception and not app.error
                 assert len(app.get("plotly_chart")) == 6
-                assert any("Сдвиг ветра (NLP)" in m.value for m in app.markdown)
+                assert any("Сдвиг ветра" in m.value for m in app.markdown)
                 assert any("Заход на посадку" in m.value for m in app.markdown)
                 assert any("Турбулентность" in m.value for m in app.markdown)
                 assert any("Ветер 30 уз. ≥ 25 уз." in m.value for m in app.markdown) == bool(cycle)

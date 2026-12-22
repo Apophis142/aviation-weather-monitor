@@ -740,6 +740,15 @@ def live_dashboard():
 
 def render():
     st.set_page_config(page_title="Погода в аэропортах", layout="wide")
+    st.html("""
+        <style>
+        [data-testid="stAppDeployButton"],
+        [data-testid="stMainMenu"],
+        [data-testid="stStatusWidget"] {
+            display: none !important;
+        }
+        </style>
+    """)
     mode = os.getenv("DASHBOARD_MODE", dotenv_values(".env").get("DASHBOARD_MODE", "demo"))
     if mode == "demo":
         st.caption(f"ДЕМО / ЗАПАДНАЯ ЕВРОПА / {END:%d.%m.%Y}, {END:%H:%M} UTC")

@@ -58,6 +58,10 @@ def test_default_showcase_publishes_36_hours_and_one_pirep(publication, monkeypa
     (pirep,) = pireps
     assert pirep.event_time == now
     assert "/TM 0000" in pirep.raw_text
+    from src.nlp_worker import enrich
+
+    result = enrich(pirep)
+    assert result.hazards == ["precipitation"] and result.flight_phase == "descent"
     assert pirep.altitude_ft_msl == 9000
     assert [layer.intensity for layer in pirep.turbulence] == ["LGT"]
 

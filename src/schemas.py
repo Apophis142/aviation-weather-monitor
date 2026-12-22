@@ -142,3 +142,26 @@ class MetarAlert(ProcessorOutput):
         ):
             raise ValueError("Expected a weather code without numeric measurements")
         return self
+
+
+class EnrichedPirep(Pirep):
+    status: Literal["ok", "skipped", "error"]
+    processed_at: AwareDatetime
+    model_version: str | None
+    hazards: list[
+        Literal["turbulence", "icing", "wind_shear", "precipitation", "low_visibility", "other"]
+    ] = Field(default_factory=list)
+    severity: Literal["light", "moderate", "severe", "extreme", "unknown"] = "unknown"
+    flight_phase: Literal[
+        "climb", "cruise", "descent", "approach", "landing", "takeoff", "unknown"
+    ] = "unknown"
+
+    @model_validator(mode="after")
+    def check_result(self):
+        if len(set(self.hazards)) != len(self.hazards):
+            raise ValueError("Duplicate hazards")
+        if self.status != "ok" and (
+            self.hazards or self.severity != "unknown" or self.flight_phase != "unknown"
+        ):
+            raise ValueError("Unexpected predictions without successful analysis")
+        return self

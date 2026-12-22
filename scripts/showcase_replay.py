@@ -10,10 +10,9 @@ from uuid import uuid4
 
 from src.replay import load_events
 from src.replay import main as replay
-from src.schemas import HazardLayer
+from src.schemas import HazardLayer, Pirep
 
 SHOWCASE = Path("data/showcase/metar.jsonl")
-PIREP_SAMPLE = Path("data/samples/pirep.raw.jsonl")
 SHOWCASE_HOURS = 36
 RECOVERY_ROUNDS = 45  # 30 stations × (35 single hours + 45 rounds) = 2,400 METAR.
 
@@ -76,15 +75,19 @@ def main():
         if code := publish(metar_path, "metar.raw", rate):
             return code
 
-        sample = load_events(PIREP_SAMPLE, "pirep")[-1]
-        report = sample.model_copy(
-            update={
-                "event_id": f"showcase-{run_id}-pirep",
-                "event_time": now,
-                "raw_text": re.sub(r"(/TM )\d{4}\b", rf"\g<1>{now:%H%M}", sample.raw_text),
-                "turbulence": [HazardLayer(intensity="LGT")],
-                "altitude_ft_msl": 9000,
-            }
+        remarks = "LIGHT RAIN DURD"
+        report = Pirep(
+            event_id=f"showcase-{run_id}-pirep",
+            event_time=now,
+            ingested_at=datetime.now(UTC),
+            airport_id=None,
+            lat=52.31,
+            lon=4.23,
+            remarks=remarks,
+            raw_text=f"EHAM UA /OV EHAM270020 /TM {now:%H%M} /FL090 /TP B738 /TB LGT /RM {remarks}",
+            turbulence=[HazardLayer(intensity="LGT")],
+            altitude_ft_msl=9000,
+            aircraft_ref="B738",
         )
         pirep_path = Path(directory) / "pirep.jsonl"
         pirep_path.write_text(f"{report.model_dump_json()}\n", encoding="utf-8")

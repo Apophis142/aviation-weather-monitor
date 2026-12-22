@@ -1,0 +1,154 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="920" viewBox="0 0 1280 920">
+<style>
+text { font-family: 'Segoe UI', Arial, sans-serif; fill: #0f172a; }
+.title { font-size: 24px; font-weight: 700; }
+.subtitle { font-size: 13px; fill: #475569; }
+.panel-title { font-size: 16px; font-weight: 600; }
+.axis-label { font-size: 12px; fill: #475569; }
+.tick { font-size: 11px; fill: #475569; }
+.note { font-size: 11px; fill: #475569; }
+.value { font-size: 11px; font-weight: 600; }
+</style>
+<rect width="1280" height="920" fill="#ffffff"/>
+<text x="70" y="34" class="title">METAR processor scaling: 1 vs 3 replicas</text>
+<text x="70" y="56" class="subtitle">10,050-event synthetic replay · same host, broker, input, and key→partition routing · lower is better</text>
+<rect x="60" y="88" width="540" height="300" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+<text x="78.00" y="114.00" class="panel-title" text-anchor="start">Processing latency vs offered rate</text>
+<line x1="115.00" y1="315.64" x2="575.00" y2="315.64" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="107.00" y="319.64" class="tick" text-anchor="end">10</text>
+<line x1="115.00" y1="280.20" x2="575.00" y2="280.20" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="107.00" y="284.20" class="tick" text-anchor="end">30</text>
+<line x1="115.00" y1="241.36" x2="575.00" y2="241.36" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="107.00" y="245.36" class="tick" text-anchor="end">100</text>
+<line x1="115.00" y1="205.92" x2="575.00" y2="205.92" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="107.00" y="209.92" class="tick" text-anchor="end">300</text>
+<line x1="115.00" y1="167.08" x2="575.00" y2="167.08" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="107.00" y="171.08" class="tick" text-anchor="end">1,000</text>
+<text x="0" y="0" class="axis-label" text-anchor="middle" transform="translate(78.00,246.00) rotate(-90)">Latency (ms, log scale)</text>
+<line x1="180.00" y1="154.00" x2="180.00" y2="338.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="180.00" y="356.00" class="tick" text-anchor="middle">300</text>
+<line x1="340.00" y1="154.00" x2="340.00" y2="338.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="340.00" y="356.00" class="tick" text-anchor="middle">1,000</text>
+<line x1="500.00" y1="154.00" x2="500.00" y2="338.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="500.00" y="356.00" class="tick" text-anchor="middle">1,500</text>
+<text x="345.00" y="380.00" class="axis-label" text-anchor="middle">Offered rate (events/s)</text>
+<polyline points="180.00,324.31 340.00,319.05 500.00,182.88" fill="none" stroke="#d97706" stroke-width="2.4" stroke-opacity="1" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="180.00,305.68 340.00,204.42 500.00,166.53" fill="none" stroke="#d97706" stroke-width="2.0" stroke-opacity="0.9" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 4"/>
+<circle cx="180.00" cy="324.31" r="4.2" fill="#d97706" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="340.00" cy="319.05" r="4.2" fill="#d97706" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="500.00" cy="182.88" r="4.2" fill="#d97706" stroke="#ffffff" stroke-width="1.5"/>
+<rect x="176.00" y="301.68" width="8" height="8" fill="#d97706" stroke="#ffffff" stroke-width="1.2"/>
+<rect x="336.00" y="200.42" width="8" height="8" fill="#d97706" stroke="#ffffff" stroke-width="1.2"/>
+<rect x="496.00" y="162.53" width="8" height="8" fill="#d97706" stroke="#ffffff" stroke-width="1.2"/>
+<text x="509.00" y="174.88" class="value" text-anchor="start" style="fill:#d97706">612.7 ms</text>
+<polyline points="180.00,323.97 340.00,326.28 500.00,325.11" fill="none" stroke="#2563eb" stroke-width="2.4" stroke-opacity="1" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="180.00,319.45 340.00,235.27 500.00,201.24" fill="none" stroke="#2563eb" stroke-width="2.0" stroke-opacity="0.9" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 4"/>
+<circle cx="180.00" cy="323.97" r="4.2" fill="#2563eb" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="340.00" cy="326.28" r="4.2" fill="#2563eb" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="500.00" cy="325.11" r="4.2" fill="#2563eb" stroke="#ffffff" stroke-width="1.5"/>
+<rect x="176.00" y="315.45" width="8" height="8" fill="#2563eb" stroke="#ffffff" stroke-width="1.2"/>
+<rect x="336.00" y="231.27" width="8" height="8" fill="#2563eb" stroke="#ffffff" stroke-width="1.2"/>
+<rect x="496.00" y="197.24" width="8" height="8" fill="#2563eb" stroke="#ffffff" stroke-width="1.2"/>
+<text x="509.00" y="329.11" class="value" text-anchor="start" style="fill:#2563eb">7.5 ms</text>
+<line x1="220.00" y1="136.00" x2="250.00" y2="136.00" stroke="#d97706" stroke-width="2.2" stroke-opacity="1"/>
+<text x="256.00" y="140.00" class="note" text-anchor="start">1 replica</text>
+<line x1="330.00" y1="136.00" x2="360.00" y2="136.00" stroke="#2563eb" stroke-width="2.2" stroke-opacity="1"/>
+<text x="366.00" y="140.00" class="note" text-anchor="start">3 replicas</text>
+<text x="445.00" y="140.00" class="note" text-anchor="start">solid = p50, dashed = p95</text>
+<rect x="680" y="88" width="540" height="300" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+<text x="698.00" y="114.00" class="panel-title" text-anchor="start">Peak sampled lag vs offered rate</text>
+<line x1="735.00" y1="338.00" x2="1195.00" y2="338.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="727.00" y="342.00" class="tick" text-anchor="end">0</text>
+<line x1="735.00" y1="307.33" x2="1195.00" y2="307.33" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="727.00" y="311.33" class="tick" text-anchor="end">500</text>
+<line x1="735.00" y1="276.67" x2="1195.00" y2="276.67" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="727.00" y="280.67" class="tick" text-anchor="end">1,000</text>
+<line x1="735.00" y1="246.00" x2="1195.00" y2="246.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="727.00" y="250.00" class="tick" text-anchor="end">1,500</text>
+<line x1="735.00" y1="215.33" x2="1195.00" y2="215.33" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="727.00" y="219.33" class="tick" text-anchor="end">2,000</text>
+<line x1="735.00" y1="184.67" x2="1195.00" y2="184.67" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="727.00" y="188.67" class="tick" text-anchor="end">2,500</text>
+<line x1="735.00" y1="154.00" x2="1195.00" y2="154.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="727.00" y="158.00" class="tick" text-anchor="end">3,000</text>
+<text x="0" y="0" class="axis-label" text-anchor="middle" transform="translate(698.00,246.00) rotate(-90)">Lag (events)</text>
+<line x1="800.00" y1="154.00" x2="800.00" y2="338.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="800.00" y="356.00" class="tick" text-anchor="middle">300</text>
+<line x1="960.00" y1="154.00" x2="960.00" y2="338.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="960.00" y="356.00" class="tick" text-anchor="middle">1,000</text>
+<line x1="1120.00" y1="154.00" x2="1120.00" y2="338.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="1120.00" y="356.00" class="tick" text-anchor="middle">1,500</text>
+<text x="965.00" y="380.00" class="axis-label" text-anchor="middle">Offered rate (events/s)</text>
+<polyline points="800.00,318.37 960.00,243.24 1120.00,174.49" fill="none" stroke="#d97706" stroke-width="2.4" stroke-opacity="1" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="800.00" cy="318.37" r="4.3" fill="#d97706" stroke="#ffffff" stroke-width="1.5"/>
+<text x="807.00" y="308.37" class="value" text-anchor="start" style="fill:#d97706">320</text>
+<circle cx="960.00" cy="243.24" r="4.3" fill="#d97706" stroke="#ffffff" stroke-width="1.5"/>
+<text x="953.00" y="233.24" class="value" text-anchor="end" style="fill:#d97706">1,545</text>
+<circle cx="1120.00" cy="174.49" r="4.3" fill="#d97706" stroke="#ffffff" stroke-width="1.5"/>
+<text x="1127.00" y="164.49" class="value" text-anchor="start" style="fill:#d97706">2,666</text>
+<polyline points="800.00,320.40 960.00,285.56 1120.00,211.71" fill="none" stroke="#2563eb" stroke-width="2.4" stroke-opacity="1" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="800.00" cy="320.40" r="4.3" fill="#2563eb" stroke="#ffffff" stroke-width="1.5"/>
+<text x="793.00" y="337.40" class="value" text-anchor="end" style="fill:#2563eb">287</text>
+<circle cx="960.00" cy="285.56" r="4.3" fill="#2563eb" stroke="#ffffff" stroke-width="1.5"/>
+<text x="967.00" y="302.56" class="value" text-anchor="start" style="fill:#2563eb">855</text>
+<circle cx="1120.00" cy="211.71" r="4.3" fill="#2563eb" stroke="#ffffff" stroke-width="1.5"/>
+<text x="1113.00" y="228.71" class="value" text-anchor="end" style="fill:#2563eb">2,059</text>
+<line x1="845.00" y1="136.00" x2="875.00" y2="136.00" stroke="#d97706" stroke-width="2.2" stroke-opacity="1"/>
+<text x="881.00" y="140.00" class="note" text-anchor="start">1 replica</text>
+<line x1="955.00" y1="136.00" x2="985.00" y2="136.00" stroke="#2563eb" stroke-width="2.2" stroke-opacity="1"/>
+<text x="991.00" y="140.00" class="note" text-anchor="start">3 replicas</text>
+<text x="1075.00" y="140.00" class="note" text-anchor="start">includes uncommitted batches</text>
+<rect x="60" y="430" width="1160" height="450" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+<text x="78.00" y="458.00" class="panel-title" text-anchor="start">Lag over time at 1,500 events/s</text>
+<line x1="120.00" y1="486.00" x2="120.00" y2="798.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="120.00" y="816.00" class="tick" text-anchor="middle">0</text>
+<line x1="232.63" y1="486.00" x2="232.63" y2="798.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="232.63" y="816.00" class="tick" text-anchor="middle">1</text>
+<line x1="345.26" y1="486.00" x2="345.26" y2="798.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="345.26" y="816.00" class="tick" text-anchor="middle">2</text>
+<line x1="457.89" y1="486.00" x2="457.89" y2="798.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="457.89" y="816.00" class="tick" text-anchor="middle">3</text>
+<line x1="570.53" y1="486.00" x2="570.53" y2="798.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="570.53" y="816.00" class="tick" text-anchor="middle">4</text>
+<line x1="683.16" y1="486.00" x2="683.16" y2="798.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="683.16" y="816.00" class="tick" text-anchor="middle">5</text>
+<line x1="795.79" y1="486.00" x2="795.79" y2="798.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="795.79" y="816.00" class="tick" text-anchor="middle">6</text>
+<line x1="908.42" y1="486.00" x2="908.42" y2="798.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="908.42" y="816.00" class="tick" text-anchor="middle">7</text>
+<line x1="1021.05" y1="486.00" x2="1021.05" y2="798.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="1021.05" y="816.00" class="tick" text-anchor="middle">8</text>
+<line x1="1133.68" y1="486.00" x2="1133.68" y2="798.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="1133.68" y="816.00" class="tick" text-anchor="middle">9</text>
+<line x1="120.00" y1="798.00" x2="1190.00" y2="798.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="112.00" y="802.00" class="tick" text-anchor="end">0</text>
+<line x1="120.00" y1="746.00" x2="1190.00" y2="746.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="112.00" y="750.00" class="tick" text-anchor="end">500</text>
+<line x1="120.00" y1="694.00" x2="1190.00" y2="694.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="112.00" y="698.00" class="tick" text-anchor="end">1,000</text>
+<line x1="120.00" y1="642.00" x2="1190.00" y2="642.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="112.00" y="646.00" class="tick" text-anchor="end">1,500</text>
+<line x1="120.00" y1="590.00" x2="1190.00" y2="590.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="112.00" y="594.00" class="tick" text-anchor="end">2,000</text>
+<line x1="120.00" y1="538.00" x2="1190.00" y2="538.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="112.00" y="542.00" class="tick" text-anchor="end">2,500</text>
+<line x1="120.00" y1="486.00" x2="1190.00" y2="486.00" stroke="#e2e8f0" stroke-width="1" stroke-opacity="1"/>
+<text x="112.00" y="490.00" class="tick" text-anchor="end">3,000</text>
+<text x="0" y="0" class="axis-label" text-anchor="middle" transform="translate(80.00,642.00) rotate(-90)">Lag (events)</text>
+<text x="655.00" y="838.00" class="axis-label" text-anchor="middle">Elapsed from replay start (s), including input validation</text>
+<polyline points="123.13,798.00 139.89,798.00 153.93,798.00 166.47,798.00 178.38,798.00 190.15,798.00 201.96,798.00 213.72,798.00 225.66,798.00 237.39,703.67 249.18,687.45 261.04,671.33 273.00,655.73 284.85,637.94 296.80,621.72 308.55,605.50 320.25,589.27 331.90,572.84 343.55,556.82 355.25,695.87 366.93,679.86 378.64,663.42 390.51,647.10 402.20,631.08 413.88,614.65 425.65,598.32 437.28,582.30 448.91,565.87 460.63,550.38 472.43,740.38 484.22,723.95 495.97,708.04 507.69,691.61 519.41,675.18 531.14,659.26 542.99,642.83 554.72,626.40 566.56,610.07 578.45,594.06 590.29,736.64 602.09,720.21 614.02,703.78 625.88,687.24 637.64,671.12 649.50,654.27 661.35,637.74 673.23,621.41 684.99,604.87 696.82,588.65 708.67,699.20 720.43,682.77 732.22,666.44 743.95,650.42 755.70,633.99 767.53,617.66 779.22,601.44 791.12,585.01 802.83,568.89 814.59,552.46 826.47,655.73 838.30,639.61 850.06,622.97 861.89,606.64 873.68,590.31 885.55,573.98 897.35,557.45 909.05,541.43 920.91,525.00 932.59,520.74 944.39,656.25 956.08,656.25 967.78,656.25 979.48,656.25 991.22,656.25 1002.96,656.25 1014.80,656.25 1026.55,656.25 1038.37,656.25 1049.99,656.25 1061.66,656.25 1073.44,656.25 1085.11,656.25 1096.86,656.25 1108.78,656.25 1120.57,798.00" fill="none" stroke="#d97706" stroke-width="2.0" stroke-opacity="1" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="932.59" y1="486.00" x2="932.59" y2="798.00" stroke="#d97706" stroke-width="1.2" stroke-opacity="0.75" stroke-dasharray="3 4"/>
+<circle cx="932.59" cy="520.74" r="4" fill="#d97706" stroke="#ffffff" stroke-width="1.5"/>
+<text x="939.59" y="511.74" class="value" text-anchor="start" style="fill:#d97706">peak 2,666</text>
+<polyline points="122.94,798.00 136.59,798.00 156.73,798.00 168.51,798.00 180.32,798.00 192.04,798.00 203.99,798.00 215.83,716.88 227.77,700.76 239.77,684.12 251.98,666.96 264.04,650.74 276.35,633.68 288.19,617.04 300.09,600.61 311.90,583.86 323.71,722.91 335.55,706.48 347.63,759.21 359.49,742.88 371.42,725.93 383.30,709.60 395.07,693.38 406.85,676.94 418.55,660.62 430.39,644.39 442.15,743.30 454.03,772.42 465.84,755.98 477.61,739.45 489.53,723.22 501.44,706.38 513.19,690.05 524.99,673.62 536.76,657.39 548.62,698.58 560.40,740.18 572.14,769.30 583.83,752.76 595.68,736.74 607.40,720.52 619.21,703.98 631.00,687.86 642.83,671.64 654.55,655.10 666.31,753.80 678.00,737.68 689.78,766.49 701.58,750.37 713.30,733.94 725.08,717.61 736.82,701.59 748.68,684.95 760.42,668.83 772.19,652.40 783.95,750.16 795.79,734.25 807.58,763.06 819.30,746.62 831.16,730.30 842.85,714.07 854.51,697.85 866.22,681.52 877.93,665.50 889.68,648.97 901.39,747.04 914.14,778.03 925.95,778.03 937.77,778.03 949.54,778.03 961.33,778.03 973.08,778.03 984.83,778.03 996.55,778.03 1008.34,778.03 1020.25,778.03 1032.10,798.00" fill="none" stroke="#2563eb" stroke-width="2.0" stroke-opacity="1" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="914.14" y1="486.00" x2="914.14" y2="798.00" stroke="#2563eb" stroke-width="1.2" stroke-opacity="0.75" stroke-dasharray="3 4"/>
+<circle cx="311.90" cy="583.86" r="4" fill="#2563eb" stroke="#ffffff" stroke-width="1.5"/>
+<text x="304.90" y="600.86" class="value" text-anchor="end" style="fill:#2563eb">peak 2,059</text>
+<line x1="710.00" y1="456.00" x2="740.00" y2="456.00" stroke="#d97706" stroke-width="2.3" stroke-opacity="1"/>
+<text x="746.00" y="460.00" class="note" text-anchor="start">1 replica</text>
+<line x1="810.00" y1="456.00" x2="840.00" y2="456.00" stroke="#2563eb" stroke-width="2.3" stroke-opacity="1"/>
+<text x="846.00" y="460.00" class="note" text-anchor="start">3 replicas</text>
+<line x1="915.00" y1="456.00" x2="945.00" y2="456.00" stroke="#64748b" stroke-width="1.2" stroke-opacity="1" stroke-dasharray="3 4"/>
+<text x="951.00" y="460.00" class="note" text-anchor="start">all input produced</text>
+<text x="78.00" y="866.00" class="note" text-anchor="start">Lag = sum of (raw end offset − stable committed group offset) across six partitions. Commits occur about once per second; the 3-replica startup pulse at 1.5–1.8 s is an uncommitted-batch effect, while the 1-replica line keeps growing during replay.</text>
+</svg>

@@ -60,7 +60,20 @@ KAFKA_BOOTSTRAP_SERVERS=localhost:9092 uv run --locked python -m src.processor
 
 ## Отдельный стенд для Live-прогона
 
-Выполните [общую подготовку](../README.md#запуск-из-чистой-копии).
+Для запуска приложений с хоста нужны Docker с Compose v2,
+Bash, Make, uv и Python 3.13. При первой
+подготовке нужны доступ к реестру образов и пакетам Python либо локальный
+кэш. Kafka и PostgreSQL работают в контейнерах, приложения запускаются
+с хоста. Команды выполняются из корня репозитория.
+
+```bash
+git rev-parse HEAD
+uv sync --locked
+docker compose config --quiet
+```
+
+Параметры подключения задаются через окружение. Создавать `.env` не требуется.
+
 Для Live нужны браузер и HTTPS-доступ до публичных снимков AWC. Используйте новое имя Compose-проекта, свободные
 локальные порты и отдельные пути для RocksDB процессора и SQLite producer.
 Для штатного DB sink оставьте `PROCESSOR_TOPIC_PREFIX` пустым. Настройки

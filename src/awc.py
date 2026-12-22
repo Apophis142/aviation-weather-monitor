@@ -24,9 +24,7 @@ REQUIRED = {
 
 
 def awc_client() -> httpx.Client:
-    proxy = os.getenv("AWC_PROXY_URL", "").strip()
-    if not proxy:
-        raise SystemExit("Set AWC_PROXY_URL in .env before requesting live data")
+    proxy = os.getenv("AWC_PROXY_URL", "").strip() or None
     base = os.getenv("AWC_BASE_URL", "").strip()
     if not base.startswith("https://"):
         raise SystemExit("Set AWC_BASE_URL to an HTTPS endpoint")

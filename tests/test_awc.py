@@ -72,18 +72,11 @@ def test_metar_octet_stream():
     assert events[0].visibility_is_lower_bound
 
 
-def test_live_client_requires_proxy(monkeypatch):
+@pytest.mark.parametrize("proxy", ["", "http://proxy.invalid"])
+def test_live_client_settings(monkeypatch, proxy):
     from src.awc import awc_client
 
-    monkeypatch.setenv("AWC_PROXY_URL", " ")
-    with pytest.raises(SystemExit, match="AWC_PROXY_URL"):
-        awc_client()
-
-
-def test_live_client_settings(monkeypatch):
-    from src.awc import awc_client
-
-    monkeypatch.setenv("AWC_PROXY_URL", "http://proxy.invalid")
+    monkeypatch.setenv("AWC_PROXY_URL", proxy)
     monkeypatch.setenv("AWC_BASE_URL", "https://awc.invalid/snapshots")
     monkeypatch.setenv("AWC_TIMEOUT_SECONDS", "17")
     with awc_client() as client:
